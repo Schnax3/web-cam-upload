@@ -26,7 +26,6 @@
   .big { font-size: clamp(4rem, 10vw, 9rem); line-height: 1; }
   .spinner { width: 4rem; height: 4rem; border: 6px solid #2b3550; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #pairLink { word-break: break-all; font-size: .75rem !important; }
   .sysnote { position: absolute; left: 1rem; right: 1rem; bottom: .8rem; margin: 0; font-size: .85rem; color: var(--muted); }
 
   @media (max-aspect-ratio: 1/1) {
@@ -48,14 +47,6 @@
   </section>
 
   <section id="side">
-    <!-- Handy koppeln (nur solange noch kein Handy verbunden und noch kein Foto gemacht wurde) -->
-    <div id="vPair" class="view hidden">
-      <div id="pairQr" class="qr"></div>
-      <h2>📱 Handy als Kamera koppeln</h2>
-      <p>Handy quer halten, ins selbe WLAN, QR-Code scannen.</p>
-      <p id="pairLink"></p>
-      <p id="certHint" class="hidden">Beim ersten Mal: Zertifikatswarnung mit „Erweitert“ → „Trotzdem fortfahren“ bestätigen.</p>
-    </div>
     <!-- Noch kein Foto -->
     <div id="vWait" class="view hidden">
       <div class="big">📸</div>
@@ -97,8 +88,6 @@
   let busy = false;
   let phoneOn = false;
   let seqSeen = null;
-  let lanUrl = null;
-  let pairForced = false;                 // Taste P blendet den Kopplungs-QR ein/aus
   let photo = { state: "none" };          // none | uploading | ready | error
   let photoGen = 0;
 
@@ -112,13 +101,11 @@
   // ---------- rechte Hälfte ----------
   function renderSide() {
     let show;
-    const pairing = lanUrl && !phoneOn && (photo.state === "none" || pairForced);
-    if (pairing) show = "vPair";
-    else if (photo.state === "uploading") show = "vBusy";
+    if (photo.state === "uploading") show = "vBusy";
     else if (photo.state === "ready") show = "vQr";
     else if (photo.state === "error") show = "vErr";
     else show = "vWait";
-    ["vPair", "vWait", "vBusy", "vQr", "vErr"].forEach((v) => $(v).classList.toggle("hidden", v !== show));
+    ["vWait", "vBusy", "vQr", "vErr"].forEach((v) => $(v).classList.toggle("hidden", v !== show));
   }
 
   function setPhoto(p) {
@@ -209,7 +196,7 @@
     else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   }
 
-  // Tasten: Enter = Foto, F = Vollbild, P = Kopplungs-QR ein/aus (für ein zweites Handy)
+  // Tasten: Enter = Foto, F = Vollbild
   let lastEnter = 0;
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -220,9 +207,6 @@
       shoot();
     } else if (e.key === "f" || e.key === "F") {
       toggleFullscreen();
-    } else if (e.key === "p" || e.key === "P") {
-      pairForced = !pairForced;
-      renderSide();
     }
   }, true);
 
@@ -249,7 +233,6 @@
     if (on === phoneOn) return;
     phoneOn = on;
     if (on) {
-      pairForced = false;
       WCU.stopCamera();
       $("video").classList.add("hidden");
       $("phoneStream").classList.remove("hidden");
@@ -278,6 +261,11 @@
         WCU.flash($("flash"));
         if (s.token) showPhoto(() => Promise.resolve(s.token));
       }
+      // Foto abgelaufen (nach der Aufbewahrungszeit) oder im Admin-Fenster gelöscht: QR wegnehmen
+      if (photo.state === "ready" && !s.latest) {
+        $("photoPreview").classList.add("hidden");
+        setPhoto({ state: "none" });
+      }
       setPhone(s.phone);
       if (s.tunnel) sys.classList.add("hidden");
       else { sys.textContent = "Tunnel startet …"; sys.classList.remove("hidden"); }
@@ -287,26 +275,11 @@
     }
   }
 
-  async function loadInfo() {
-    try {
-      const info = await WCU.serverInfo();
-      if (info.lan_url && info.lan_url !== lanUrl) {
-        lanUrl = info.lan_url;
-        WCU.renderQR($("pairQr"), info.lan_url);
-        $("pairLink").textContent = info.lan_url;
-        $("certHint").classList.toggle("hidden", !info.tls);
-        renderSide();
-      }
-    } catch (e) { /* poll() zeigt den Fehler */ }
-  }
-
   (async function start() {
     renderSide();
     await poll();
-    await loadInfo();
     if (!phoneOn) initCamera();
     setInterval(poll, 1000);
-    setInterval(loadInfo, 5000);
   })();
 })();
 </script>

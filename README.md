@@ -38,7 +38,7 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
 
 **Laptop-Seite ohne Bedienelemente:** Der Bildschirm ist in zwei Hälften geteilt: auf der einen das **Livebild** (Handy oder Laptop-Kamera), auf der anderen der **QR-Code zum letzten Foto**. Es gibt keine Knöpfe, Menüs oder Einstellungen. Ausgelöst wird nur mit **Enter**.
 
-**Handy hat Vorrang:** Solange kein Handy verbunden ist, benutzt die Laptop-Seite die Laptop-Kamera und zeigt anfangs den Kopplungs-QR. Sobald ein Handy gekoppelt ist (auch nachträglich), **verschwindet der Kopplungs-QR** und das Livebild des Handys ersetzt die Laptop-Kamera. Schließt du die Handy-Seite, schaltet die Laptop-Seite nach ca. 4 Sekunden von selbst wieder auf die Laptop-Kamera.
+**Handy hat Vorrang:** Solange kein Handy verbunden ist, benutzt die Laptop-Seite die Laptop-Kamera und verwendet das Livebild der Laptop-Kamera. Sobald ein Handy gekoppelt ist (auch nachträglich), ersetzt das Livebild des Handys ersetzt die Laptop-Kamera. Schließt du die Handy-Seite, schaltet die Laptop-Seite nach ca. 4 Sekunden von selbst wieder auf die Laptop-Kamera.
 
 | Datei | Aufgabe |
 |---|---|
@@ -106,7 +106,7 @@ python foto_server.py
 Ausgabe, z. B.:
 
 ```
-Foto-Server läuft (Fotos werden nach 24 h gelöscht)
+Foto-Server läuft (Fotos werden nach 10 Minuten gelöscht)
 Starte Cloudflare-Tunnel …
 
 Laptop-Seite:  http://localhost:8765/
@@ -114,23 +114,36 @@ Handy-Seite:   https://192.168.1.23:8766/handy.html#k3Jd8sLq0xw   (QR dafür ste
 Abhol-Adresse (nur per Token): https://xyz-abc.trycloudflare.com
 ```
 
-Der Browser öffnet sich von selbst auf der Laptop-Seite. Das Terminal-Fenster muss während der Aktion offen bleiben.
+Es öffnen sich von selbst zwei Fenster:
+
+- die **Laptop-Seite** im Browser (Kamera + QR, siehe unten) und
+- das **Admin-Fenster**, ein eigenes Fenster ohne Tabs und Adressleiste (Chrome oder Edge im App-Modus, wird automatisch gefunden). Findet der Server keinen der beiden, öffnet sich die Admin-Seite als normaler Browser-Tab (`http://localhost:8765/admin.html`).
+
+Das Terminal-Fenster muss während der Aktion offen bleiben. Mit `--no-admin` wird das Admin-Fenster nicht geöffnet, mit `--no-browser` nicht die Laptop-Seite.
+
+### Das Admin-Fenster
+
+Hier stehen alle Dinge, die nicht auf die Laptop-Seite sollen (nur lokal erreichbar, nie über den Tunnel oder das WLAN):
+
+- **Handy koppeln:** der QR-Code (mit Link und Hinweis zur Zertifikatswarnung). Er ist **nicht mehr** auf der Laptop-Seite zu sehen.
+- **Status:** Server, Tunnel, Handy verbunden, aktuelle Abhol-Adresse.
+- **Fotos:** alle gespeicherten Fotos als Vorschau mit Restzeit, **Löschen** pro Foto und **Alle löschen**. Wird das Foto gelöscht, das auf der Laptop-Seite als QR steht, geht diese Hälfte wieder auf „Gleich geht's los“.
+- **Protokoll:** Fotos gespeichert/gelöscht, Handy verbunden/getrennt, Tunnel-Adresse und Fehler.
 
 ### Die Laptop-Seite
 
 Der Bildschirm hat zwei Hälften (im Hochformat untereinander):
 
 - **Eine Hälfte: Livebild** der aktiven Kamera (Handy oder Laptop). Der Countdown erscheint groß über dem Bild.
-- **Andere Hälfte: QR-Code zum letzten Foto** mit „Scannen & Foto holen“. Er bleibt stehen, bis das nächste Foto gemacht wird, und kommt auch nach Neuladen der Seite wieder. Davor steht dort „Gleich geht's los“. Solange noch kein Handy gekoppelt und noch kein Foto gemacht wurde, zeigt die Hälfte den Kopplungs-QR für das Handy.
+- **Andere Hälfte: QR-Code zum letzten Foto** mit „Scannen & Foto holen“. Er bleibt stehen, bis das nächste Foto gemacht wird, und kommt auch nach Neuladen der Seite wieder. Davor steht dort „Gleich geht's los“.
 - Probleme (Server oder Tunnel nicht bereit) erscheinen als kleine Meldung unten, sonst ist nichts zu sehen. Der Mauszeiger verschwindet nach 2 Sekunden.
 
-Es gibt **keine Knöpfe**, keine Kamera-Umschaltung, keine Einstellungen und keine Löschfunktion. Nur drei Tasten:
+Es gibt **keine Knöpfe**, keine Kamera-Umschaltung, keine Einstellungen und keine Löschfunktion. Nur zwei Tasten:
 
 | Taste | Wirkung |
 |---|---|
 | **Enter** | Foto auslösen (Countdown, dann Foto mit der aktiven Kamera). Prellen und gehaltene Taste lösen nur einmal aus. |
 | **F** | Vollbild des Browsers ein/aus. |
-| **P** | Kopplungs-QR für das Handy ein-/ausblenden (z. B. um ein weiteres Handy zu koppeln). |
 
 Countdown (`COUNTDOWN`) und Bildausschnitt (`VIEW_FIT`) stellst du in `config.js` ein.
 
@@ -145,10 +158,10 @@ Tipp für den Stand: **F** drücken, ab jetzt nur noch **Enter**.
 ### Handy als externe Kamera hinzufügen (jederzeit)
 
 1. Handy ins **selbe WLAN** wie der Laptop. Das Handy wird **quer** gehalten (16:9). Hält man es hochkant, zeigt es den Hinweis „Bitte das Handy quer halten“. Bildschirmdrehung am Handy einschalten, am besten das Handy fest aufstellen (Stativ/Halterung).
-2. Den QR-Code im Kasten „Handy als externe Kamera“ mit dem Handy scannen.
+2. Den QR-Code im **Admin-Fenster** („Handy koppeln“) mit dem Handy scannen.
 3. **Beim ersten Mal** zeigt das Handy eine Zertifikatswarnung („Verbindung nicht privat“ / „Nicht sicher“), weil der Laptop sein Zertifikat selbst ausstellt: Android/Chrome „Erweitert → Weiter zu … (unsicher)“, iPhone/Safari „Details einblenden → Diese Website besuchen“. Das ist nur für das eigene Handy nötig und wird später nicht mehr gefragt. Danach noch die Kamera erlauben.
 4. Das Handy zeigt das Kamerabild vollflächig und oben „Mit Laptop verbunden ✓“. Der Bildschirm bleibt an.
-5. Auf dem Laptop **verschwindet der Kopplungs-QR**, die Laptop-Kamera pausiert und das Livebild des Handys ist zu sehen.
+5. Im Admin-Fenster steht „Handy verbunden ✓“, auf der Laptop-Seite pausiert die Laptop-Kamera und das Livebild des Handys ist zu sehen.
 6. Ab jetzt alles am Laptop: **Enter** = Foto. Das Foto kommt in hoher Auflösung (`MAX_SIZE`, Standard 2560 px) vom Handy und erscheint mit QR-Code am Laptop.
 
 Zurück zur Laptop-Kamera: Handy-Seite schließen (oder Handy sperren). Nach ca. 4 Sekunden schaltet die Laptop-Seite um.
@@ -167,7 +180,7 @@ Nach dem Scannen öffnet sich `foto.html`:
 
 ### Beenden
 
-Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/` werden nach Ablauf der Zeit (`--ttl`) automatisch gelöscht. Sofort löschen: Server beenden und den Ordner `photos/` löschen.
+Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Das Admin-Fenster schließt sich mit. Die Fotos im Ordner `photos/` werden nach 10 Minuten (`--ttl`) automatisch gelöscht. Sofort löschen: im Admin-Fenster „Alle löschen“.
 
 ---
 
@@ -190,7 +203,7 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 
 | Option | Standard | Bedeutung |
 |---|---|---|
-| `--ttl 2` | `24` | Stunden, nach denen Fotos gelöscht werden. Bruchteile gehen auch (`--ttl 0.5`). |
+| `--ttl 30` | `10` | **Minuten**, nach denen Fotos automatisch gelöscht werden (Bruchteile gehen auch). Besucher sehen auf der Foto-Seite die Restzeit. |
 | `--port 8766` | `8765` | Port der Laptop-Seite (nur lokal erreichbar). |
 | `--phone-port 8767` | `8766` | Port für das Handy im WLAN (https). |
 | `--origin https://...` | `https://schnax3.github.io` | Adresse der Pages-Seite (nur Protokoll + Domain, ohne Pfad). Nur diese Seite darf Fotos im Browser abrufen. |
@@ -200,7 +213,8 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 | `--lan-ip 192.168.1.23` | automatisch | WLAN-Adresse des Laptops, falls die automatische Erkennung die falsche nimmt (VPN, mehrere Netzwerkkarten). |
 | `--key abc123` | zufällig | Eigener Kopplungsschlüssel (6–64 Zeichen: Buchstaben, Ziffern, `_`, `-`). |
 | `--no-install` | aus | Nichts automatisch herunterladen/installieren (cloudflared, cryptography). |
-| `--no-browser` | aus | Browser nicht automatisch öffnen. |
+| `--no-browser` | aus | Laptop-Seite nicht automatisch im Browser öffnen. |
+| `--no-admin` | aus | Admin-Fenster nicht automatisch öffnen. |
 
 ---
 
@@ -244,8 +258,8 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 
 ### Hinweise für den Stand
 
-- Es werden Fotos von Personen gemacht. Ein gut sichtbares Schild hilft: „Foto wird bis zu 24 Stunden auf dem Laptop gespeichert und danach gelöscht; nur mit dem QR-Code abrufbar.“ Bei Minderjährigen vorher klären, ob das für eure Veranstaltung eine Einwilligung der Eltern braucht.
-- Nach der Aktion den Ordner `photos/` löschen oder `--ttl` kurz wählen.
+- Es werden Fotos von Personen gemacht. Ein gut sichtbares Schild hilft: „Foto wird bis zu 10 Minuten auf dem Laptop gespeichert und danach gelöscht; nur mit dem QR-Code abrufbar.“ Bei Minderjährigen vorher klären, ob das für eure Veranstaltung eine Einwilligung der Eltern braucht.
+- Fotos werden nach 10 Minuten automatisch gelöscht; sofort löschen geht im Admin-Fenster.
 - Das WLAN sollte nicht für Fremde offen sein. Am besten eigenes WLAN oder Handy-Hotspot für den Stand.
 - Der Laptop sollte während der Aktion nicht in den Ruhezustand gehen (Energieeinstellungen).
 
@@ -297,7 +311,7 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 - Kamera-Zugriff im Browser erlauben (Schloss-Symbol in der Adresszeile). Wird die Kamera von einem anderen Programm benutzt (Teams, Zoom, OBS)? Dort beenden.
 
 **Foto-Seite meldet „Dieses Foto gibt es nicht mehr“**
-- Abgelaufen (`--ttl`) oder gelöscht.
+- Abgelaufen (Standard: 10 Minuten, `--ttl`) oder im Admin-Fenster gelöscht. Besucher sollten das Foto gleich nach dem Scannen speichern.
 
 **Foto-Seite meldet „Der Foto-Server ist gerade nicht erreichbar“**
 - Laptop aus, offline oder Tunnel gerade neu gestartet (siehe oben, alte QR-Codes sind dann ungültig).
@@ -340,6 +354,8 @@ Die Filter rechnen jeden Pixel selbst (Sepia, Graustufen, Sättigung, Kontrast, 
 | Anfrage | Wer darf | Zweck |
 |---|---|---|
 | `GET /info` | Laptop | Abhol-Adresse, Aufbewahrungszeit, Handy-Link. |
+| `GET /admin/state` | Laptop | Admin-Fenster: Status, Fotoliste mit Restzeit, Protokoll, Handy-Link. |
+| `POST /admin/delete` | Laptop | Ein Foto (`{"token":…}`) oder alle (`{"all":true}`) löschen. |
 | `GET /status` | Laptop | Handy verbunden?, Zähler und Token des letzten Handy-Fotos, Token des letzten Fotos überhaupt (`latest`), Tunnel bereit? Die Laptop-Seite fragt das jede Sekunde ab. |
 | `GET /stream` | Laptop | Livebild des Handys (Motion-JPEG). |
 | `POST /cmd` | Laptop | Befehl `shoot` an das Handy. |
@@ -349,7 +365,7 @@ Die Filter rechnen jeden Pixel selbst (Sepia, Graustufen, Sättigung, Kontrast, 
 | `GET /img/<Token>` | jeder mit Token | Liefert das Foto. Nur diese Anfrage erreicht den Server über den Tunnel. |
 | `GET /`, `*.html`, `*.js`, `*.css` | Laptop alles, Handy nur `handy.html`, `style.css`, `config.js` | Seiten ausliefern. Nie `.py`, Fotos oder Schlüssel. |
 
-Fotos liegen als `photos/<Token>.jpg`. Ein Hintergrund-Thread löscht jede Minute alles, was älter als `--ttl` ist. `photos/`, `bin/`, `certs/` und `.pairkey` stehen in `.gitignore` und werden nie committet.
+Fotos liegen als `photos/<Token>.jpg`. Ein Hintergrund-Thread löscht alle paar Sekunden alles, was älter als `--ttl` ist. `GET /img/<Token>` liefert die Restzeit im Header `X-Expires-In` (die Foto-Seite zeigt sie an). `photos/`, `bin/`, `certs/` und `.pairkey` stehen in `.gitignore` und werden nie committet.
 
 ---
 
@@ -358,17 +374,20 @@ Fotos liegen als `photos/<Token>.jpg`. Ein Hintergrund-Thread löscht jede Minut
 Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Handy:
 
 - [ ] GitHub Pages ist an, `https://schnax3.github.io/web-cam-upload/` öffnet sich
-- [ ] `start.bat` / `start.sh` startet ohne Fehler, Browser öffnet sich, keine Fehlermeldung unten auf der Laptop-Seite
+- [ ] `start.bat` / `start.sh` startet ohne Fehler, Laptop-Seite und Admin-Fenster öffnen sich, keine Fehlermeldung unten auf der Laptop-Seite
 - [ ] Windows-Firewall: Python in privaten Netzwerken erlaubt
 - [ ] Foto mit der Laptop-Kamera, QR erscheint
 - [ ] QR mit einem fremden Handy **im Mobilfunk** (WLAN aus) scannen, Foto lädt
 - [ ] Filter wechseln, Herunterladen funktioniert, Datei ist in der Foto-App/Downloads
 - [ ] Eigenes Handy koppeln (Zertifikatswarnung bestätigen, Kamera erlauben): Livebild erscheint am Laptop, Laptop-Kamera pausiert
-- [ ] Handy quer halten: Auf dem Laptop **verschwindet der Kopplungs-QR**, Livebild des Handys (Vollbild mit **F**)
+- [ ] Handy quer halten: Admin-Fenster zeigt „Handy verbunden ✓“, Laptop-Seite zeigt das Livebild des Handys (Vollbild mit **F**)
 - [ ] **Enter** löst am Handy aus (Countdown), der QR des Fotos erscheint in der anderen Hälfte
 - [ ] Mit dem fremden Handy: Format **Quer**, **Hochkant 3:4** und **9:16** herunterladen, Ausschnitt stimmt (Mitte des Querbilds)
-- [ ] Handy-Seite schließen: nach ca. 4 s ist wieder die Laptop-Kamera aktiv und der Kopplungs-QR wieder da
+- [ ] Handy-Seite schließen: nach ca. 4 s ist wieder die Laptop-Kamera aktiv
 - [ ] Seite neu laden: QR des letzten Fotos ist wieder da
+- [ ] Admin-Fenster: Foto einzeln löschen und „Alle löschen“ funktionieren, Protokoll füllt sich
+- [ ] Foto nach 10 Minuten weg: Foto-Link meldet „gibt es nicht mehr“
+- [ ] Logo-Schalter („Logo: an/aus“) auf der Foto-Seite funktioniert (falls Logos vorhanden)
 - [ ] Server beenden und neu starten: neues Foto geht, alter QR sagt sauber „nicht erreichbar“
 - [ ] Laptop-Ruhezustand ist aus, Netzteil steckt
 
@@ -377,7 +396,7 @@ Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Han
 ## Anpassen
 
 - **Filter ändern oder ergänzen:** In `foto.html` die Liste `FILTERS` bearbeiten. Jeder Eintrag hat einen Namen und beliebige der Werte `gray`, `sepia` (0 bis 1), `sat`, `contrast`, `bright` (Faktoren, 1 = unverändert), `tint` (Faktoren für Rot, Grün, Blau) und `vignette` (0 bis 1). Änderungen an `foto.html` müssen nach GitHub gepusht werden.
-- **Logo über dem Foto:** Zwei PNG-Dateien mit transparentem Hintergrund neben `foto.html` ablegen: `logo-quer.png` (für das Format Quer, am besten 16:9, z. B. 2560×1440) und `logo-hochkant.png` (für Hochkant 3:4 und 9:16, am besten 9:16, z. B. 1080×1920). Das PNG wird vollflächig über das Foto gelegt, an den transparenten Stellen sieht man das Foto. Es liegt über dem Filter (wird also nicht eingefärbt), ist in Vorschau und Download enthalten und wird bei abweichendem Seitenverhältnis mittig zugeschnitten. Fehlt eine Datei, gibt es für dieses Format kein Logo. Die Dateien müssen nach GitHub gepusht werden (`git add logo-*.png`, commit, push), weil `foto.html` auf GitHub Pages läuft. Dateinamen ändern: `LOGO_FILES` oben in `foto.html`.
+- **Logo über dem Foto:** Zwei PNG-Dateien mit transparentem Hintergrund neben `foto.html` ablegen: `logo-quer.png` (für das Format Quer, am besten 16:9, z. B. 2560×1440) und `logo-hochkant.png` (für Hochkant 3:4 und 9:16, am besten 9:16, z. B. 1080×1920). Das PNG wird vollflächig über das Foto gelegt, an den transparenten Stellen sieht man das Foto. Es liegt über dem Filter (wird also nicht eingefärbt), ist in Vorschau und Download enthalten (Besucher können es mit „Logo: an/aus“ abschalten; die Datei heißt dann `…-ohne-logo.jpg`) und wird bei abweichendem Seitenverhältnis mittig zugeschnitten. Fehlt eine Datei, gibt es für dieses Format kein Logo. Die Dateien müssen nach GitHub gepusht werden (`git add logo-*.png`, commit, push), weil `foto.html` auf GitHub Pages läuft. Dateinamen ändern: `LOGO_FILES` oben in `foto.html`.
 - **Aussehen:** Farben stehen oben in `style.css` unter `:root`.
 - **Titel, Countdown, Foto-Größe:** `config.js`.
 - **Eigene Adresse der Seite (z. B. eigene Domain):** `PAGES_URL` in `config.js` und `--origin` beim Server setzen.

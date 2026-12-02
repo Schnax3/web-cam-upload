@@ -38,9 +38,13 @@
     <div id="formats" class="formats"></div>
     <div id="filters" class="filters"></div>
     <div class="actions">
+      <button id="logoBtn" class="secondary hidden"></button>
+    </div>
+    <div class="actions">
       <button id="saveBtn">⬇️ Herunterladen</button>
       <button id="shareBtn" class="secondary hidden">📤 Teilen / Sichern</button>
     </div>
+    <p id="expiry" class="hint hidden"></p>
     <p class="hint">Hochkant ist die Mitte des Querbilds. Das Foto wird nur für kurze Zeit gespeichert und danach automatisch gelöscht.</p>
   </div>
 
@@ -73,9 +77,12 @@
     });
   }
 
+  let logoOn = true; // Besucher können das Logo ausschalten
+  const logoFor = (w, h) => (w >= h ? logos.quer : logos.hochkant);
+
   function drawLogo(ctx, w, h) {
-    const logo = w >= h ? logos.quer : logos.hochkant;
-    if (!logo) return;
+    const logo = logoFor(w, h);
+    if (!logo || !logoOn) return;
     const s = Math.max(w / logo.naturalWidth, h / logo.naturalHeight); // füllt das Bild komplett
     const sw = w / s, sh = h / s;
     ctx.drawImage(logo, (logo.naturalWidth - sw) / 2, (logo.naturalHeight - sh) / 2, sw, sh, 0, 0, w, h);
@@ -176,10 +183,15 @@
     if (FILTERS[curFilter].name !== "Original") {
       ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
     }
+    const lb = $("logoBtn");
+    lb.classList.toggle("hidden", !logoFor(c.w, c.h));
+    lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
     drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
     [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
     [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
   }
+
+  $("logoBtn").addEventListener("click", () => { logoOn = !logoOn; render(); });
 
   function buildFormatButtons() {
     FORMATS.forEach((f, i) => {
@@ -212,6 +224,20 @@
     });
   }
 
+  // Hinweis, wie lange das Foto noch auf dem Laptop abrufbar ist
+  function startExpiry(sec) {
+    const end = Date.now() + sec * 1000;
+    const el = $("expiry");
+    const tick = () => {
+      const left = Math.round((end - Date.now()) / 1000);
+      el.classList.remove("hidden");
+      if (left > 0) el.textContent = "Noch ca. " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " Min. abrufbar. Bitte jetzt speichern.";
+      else el.textContent = "Die Abrufzeit ist abgelaufen. Dieses geladene Foto kannst du noch speichern, solange die Seite offen bleibt.";
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+
   async function load() {
     let blob;
     try {
@@ -222,6 +248,8 @@
       if (res.status === 404) return showError("Dieses Foto gibt es nicht mehr (abgelaufen oder gelöscht).");
       if (!res.ok) return showError("Foto konnte nicht geladen werden (Fehler " + res.status + ").");
       blob = await res.blob();
+      const left = parseInt(res.headers.get("X-Expires-In") || "", 10);
+      if (left >= 0) startExpiry(left);
     } catch (e) {
       return showError("Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
     }
@@ -252,7 +280,8 @@
   }
   function fileName() {
     const filter = curFilter === 0 ? "" : "-" + slug(FILTERS[curFilter].name);
-    return "foto-" + FORMATS[curFormat].id + filter + ".jpg";
+    const noLogo = !logoOn && logoFor(main.width, main.height) ? "-ohne-logo" : "";
+    return "foto-" + FORMATS[curFormat].id + filter + noLogo + ".jpg";
   }
 
   $("saveBtn").addEventListener("click", async () => {

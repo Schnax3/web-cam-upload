@@ -22,10 +22,12 @@ Wer darf was (Server prüft pro Anfrage, woher sie kommt):
 Start:   python foto_server.py
 """
 import argparse
+import collections
 import datetime
 import hmac
 import ipaddress
 import json
+import os
 import platform
 import re
 import secrets
@@ -44,6 +46,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
+LOG = collections.deque(maxlen=400)  # Ereignisse für das Admin-Fenster
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -61,11 +64,25 @@ STATIC_TYPES = {
 LAN_FILES = {"handy.html", "style.css", "config.js"}  # das darf ein Handy im WLAN laden
 
 
+def say(*parts):
+    """Ausgabe im Terminal und im Protokoll des Admin-Fensters."""
+    msg = " ".join(str(p) for p in parts)
+    for line in msg.splitlines():
+        if line.strip():
+            LOG.append((time.time(), line.rstrip()))
+    try:
+        print(msg, flush=True)
+    except (OSError, ValueError):  # z. B. kein Terminal vorhanden
+        pass
+
+
 class State:
     http_port = 8765
     phone_port = 8766
     tls = False
-    ttl = 24 * 3600
+    ttl = 10 * 60
+    admin_proc = None
+    was_phone = False
     photos = ROOT / "photos"
     public_url = None
     pages_origin = "https://schnax3.github.io"
@@ -154,6 +171,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") == State.pages_origin:
             self.send_header("Access-Control-Allow-Origin", State.pages_origin)
             self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Expose-Headers", "X-Expires-In")
 
     def reply(self, code, body=b"", ctype="application/json"):
         self.send_response(code)
@@ -162,6 +180,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in getattr(self, "extra", {}).items():
+            self.send_header(k, v)
+        self.extra = {}  # gilt nur für diese Antwort (Verbindung bleibt für weitere Anfragen offen)
         if code >= 400:  # ungelesene Request-Bodys nicht in die nächste Anfrage laufen lassen
             self.send_header("Connection", "close")
             self.close_connection = True
@@ -195,11 +216,12 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     @staticmethod
-    def save_photo(data):
+    def save_photo(data, src="laptop"):
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
         State.latest_token = token
+        say(f"  Foto gespeichert ({'Handy' if src == 'phone' else 'Laptop-Kamera'})")
         return token
 
     # ---------- Anfragen ----------
@@ -232,6 +254,26 @@ class Handler(BaseHTTPRequestHandler):
                     "latest": latest, "tunnel": State.public_url is not None,
                 })
 
+        if path == "/admin/state":  # Admin-Fenster
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            now = time.time()
+            photos = []
+            if State.photos.is_dir():
+                for f in State.photos.glob("*.jpg"):
+                    try:
+                        st = f.stat()
+                    except OSError:
+                        continue
+                    photos.append({"token": f.stem, "size": st.st_size, "age": int(now - st.st_mtime),
+                                   "left": max(0, int(State.ttl - (now - st.st_mtime)))})
+            photos.sort(key=lambda p: p["age"])
+            return self.reply_json(200, {
+                "phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
+                "ttl": State.ttl, "photos": photos,
+                "log": [{"t": datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S"), "m": m} for t, m in list(LOG)[-200:]],
+            })
+
         if path == "/stream":  # Livebild des Handys als Motion-JPEG
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
@@ -246,6 +288,12 @@ class Handler(BaseHTTPRequestHandler):
                 data = (State.photos / f"{token}.jpg").read_bytes()
             except OSError:
                 return self.reply_json(404, {"error": "nicht gefunden"})
+            self.extra = {}
+            try:
+                left = int(State.ttl - (time.time() - (State.photos / f"{token}.jpg").stat().st_mtime))
+                self.extra["X-Expires-In"] = str(max(0, left))
+            except OSError:
+                pass
             return self.reply(200, data, "image/jpeg")
 
         # Seiten ausliefern: Laptop alles, Handy im WLAN nur die Handy-Seite
@@ -315,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self.read_jpeg(MAX_PHOTO)
             if data is None:
                 return
-            token = self.save_photo(data)
+            token = self.save_photo(data, "phone")
             with State.cond:
                 State.phone_seen = time.time()
                 State.seq += 1
@@ -339,6 +387,33 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply_json(409, {"error": "kein Handy verbunden"})
                 State.cmds.append(cmd)
             return self.reply_json(200, {"ok": True})
+
+        if path == "/admin/delete":  # Fotos löschen (einzeln oder alle)
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            body = self.read_body(1024)
+            if body is None:
+                return
+            try:
+                req = json.loads(body)
+                token, everything = req.get("token"), req.get("all") is True
+            except (ValueError, AttributeError):
+                return self.reply_json(400, {"error": "ungültig"})
+            n = 0
+            if everything:
+                files = list(State.photos.glob("*.jpg")) if State.photos.is_dir() else []
+            elif isinstance(token, str) and TOKEN_RE.match(token):
+                files = [State.photos / f"{token}.jpg"]
+            else:
+                return self.reply_json(400, {"error": "ungültig"})
+            for f in files:
+                try:
+                    f.unlink()
+                    n += 1
+                except OSError:
+                    pass
+            say(f"  Admin: {n} Foto(s) gelöscht")
+            return self.reply_json(200, {"deleted": n})
 
         return self.reply_json(404, {"error": "nicht gefunden"})
 
@@ -364,13 +439,21 @@ def cleanup_loop():
     while not State.stopping:
         now = time.time()
         if State.photos.is_dir():
+            n = 0
             for f in State.photos.glob("*.jpg"):
                 try:
                     if now - f.stat().st_mtime > State.ttl:
                         f.unlink()
+                        n += 1
                 except OSError:
                     pass
-        time.sleep(60)
+            if n:
+                say(f"  {n} abgelaufene(s) Foto(s) gelöscht")
+        on = phone_connected()
+        if on != State.was_phone:
+            State.was_phone = on
+            say("  Handy verbunden" if on else "  Handy getrennt")
+        time.sleep(5)
 
 
 # ---------- Netzwerk ----------
@@ -417,7 +500,7 @@ def import_cryptography(auto_install):
     except ImportError:
         if not auto_install:
             return False
-    print("Installiere 'cryptography' (einmalig, für das https-Zertifikat) …")
+    say("Installiere 'cryptography' (einmalig, für das https-Zertifikat) …")
     for extra in ([], ["--break-system-packages"], ["--user"]):
         r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "cryptography"] + extra,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -495,14 +578,14 @@ def install_cloudflared():
             "armv7l": "arm", "armv6l": "arm", "i386": "386", "i686": "386", "x86": "386"}.get(platform.machine().lower())
     asset = CF_ASSETS.get((platform.system().lower(), arch))
     if not asset:
-        print(f"!! Für dieses System ({platform.system()} {platform.machine()}) gibt es keinen automatischen Download.")
+        say(f"!! Für dieses System ({platform.system()} {platform.machine()}) gibt es keinen automatischen Download.")
         return None
     url = f"https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"
     bindir = ROOT / "bin"
     bindir.mkdir(exist_ok=True)
     target = bindir / ("cloudflared.exe" if platform.system() == "Windows" else "cloudflared")
     tmp = bindir / (asset + ".part")
-    print(f"Lade cloudflared herunter (einmalig, ca. 40 MB) …\n  {url}")
+    say(f"Lade cloudflared herunter (einmalig, ca. 40 MB) …\n  {url}")
     try:
         with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as out:
             total = int(r.headers.get("Content-Length") or 0)
@@ -515,7 +598,7 @@ def install_cloudflared():
                 out.write(chunk)
                 done += len(chunk)
                 if total and done * 100 // total >= nxt:
-                    print(f"  {nxt} %")
+                    say(f"  {nxt} %")
                     nxt += 10
         if asset.endswith(".tgz"):
             with tarfile.open(tmp) as tf:
@@ -529,13 +612,13 @@ def install_cloudflared():
             tmp.replace(target)
         target.chmod(0o755)
     except Exception as e:  # noqa: BLE001 - jede Art von Fehler soll nur zu einer Meldung führen
-        print(f"!! Download fehlgeschlagen: {e}")
+        say(f"!! Download fehlgeschlagen: {e}")
         try:
             tmp.unlink()
         except OSError:
             pass
         return None
-    print("  cloudflared installiert in ./bin")
+    say("  cloudflared installiert in ./bin")
     return str(target)
 
 
@@ -548,7 +631,7 @@ def tunnel_loop(exe, port):
             proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         except OSError as e:
-            print(f"!! cloudflared lässt sich nicht starten: {e}")
+            say(f"!! cloudflared lässt sich nicht starten: {e}")
             time.sleep(10)
             continue
         State.tunnel_proc = proc
@@ -561,6 +644,7 @@ def tunnel_loop(exe, port):
             if p.poll() is None and not State.stopping:
                 State.public_url = u
                 published.append(u)
+                say(f"  Tunnel bereit: {u}")
 
         for line in proc.stdout:
             line = line.strip()
@@ -583,19 +667,57 @@ def tunnel_loop(exe, port):
         if published:
             delay = 3  # lief eine Weile: schnell neu starten
         else:
-            print("!! Tunnel konnte nicht aufgebaut werden. Letzte Meldungen von cloudflared:")
+            say("!! Tunnel konnte nicht aufgebaut werden. Letzte Meldungen von cloudflared:")
             for ln in last_lines:
-                print("   " + ln[:200])
+                say("   " + ln[:200])
             delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
-        print(f"!! Tunnel wurde beendet, neuer Versuch in {delay} s …")
+        say(f"!! Tunnel wurde beendet, neuer Versuch in {delay} s …")
         time.sleep(delay)
+
+
+def find_app_browser():
+    """Chrome, Edge oder Chromium finden (für ein Fenster ohne Tabs und Adressleiste)."""
+    names = ["msedge", "chrome", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave"]
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    cands = []
+    for base in filter(None, (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA"))):
+        cands += [Path(base) / "Microsoft/Edge/Application/msedge.exe", Path(base) / "Google/Chrome/Application/chrome.exe"]
+    cands += [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+              Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")]
+    for c in cands:
+        if c.is_file():
+            return str(c)
+    return None
+
+
+def open_admin_window(port):
+    """Admin-Oberfläche als eigenes Fenster (App-Modus). Ohne passenden Browser: normaler Browser-Tab."""
+    url = f"http://localhost:{port}/admin.html"
+    exe = find_app_browser()
+    if exe:
+        try:
+            State.admin_proc = subprocess.Popen(
+                [exe, f"--app={url}", "--window-size=1100,760", f"--user-data-dir={ROOT / '.admin-profile'}",
+                 "--no-first-run", "--no-default-browser-check"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass
+    say(f"  Kein Chrome/Edge gefunden, Admin-Seite öffnet im Browser: {url}")
+    try:
+        webbrowser.open(url)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def main():
     ap = argparse.ArgumentParser(description="Foto-Server für die Foto-Aktion")
     ap.add_argument("--port", type=int, default=8765, help="Port der Laptop-Seite (nur lokal)")
     ap.add_argument("--phone-port", type=int, default=8766, help="Port für das Handy im WLAN (https)")
-    ap.add_argument("--ttl", type=float, default=24, help="Stunden, nach denen Fotos gelöscht werden (Standard 24)")
+    ap.add_argument("--ttl", type=float, default=10, help="Minuten, nach denen Fotos gelöscht werden (Standard 10)")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
     ap.add_argument("--public-url", help="Eigene https-Adresse statt Cloudflare-Tunnel (z. B. Tailscale Funnel)")
     ap.add_argument("--no-tunnel", action="store_true", help="Keinen Tunnel starten")
@@ -603,12 +725,13 @@ def main():
     ap.add_argument("--lan-ip", help="IP-Adresse des Laptops im WLAN, falls die automatische Erkennung falsch liegt")
     ap.add_argument("--key", help="Schlüssel für die Handy-Kopplung (Standard: zufällig, in .pairkey gespeichert)")
     ap.add_argument("--no-install", action="store_true", help="Nichts automatisch herunterladen/installieren")
-    ap.add_argument("--no-browser", action="store_true", help="Browser nicht automatisch öffnen")
+    ap.add_argument("--no-browser", action="store_true", help="Laptop-Seite nicht automatisch im Browser öffnen")
+    ap.add_argument("--no-admin", action="store_true", help="Admin-Fenster nicht automatisch öffnen")
     args = ap.parse_args()
 
     State.http_port = args.port
     State.phone_port = args.phone_port
-    State.ttl = int(args.ttl * 3600)
+    State.ttl = int(args.ttl * 60)
     State.pages_origin = args.origin.rstrip("/")
     State.photos.mkdir(exist_ok=True)
     State.key = load_key(args.key)
@@ -630,10 +753,10 @@ def main():
             phone.ctx = ctx
             State.tls = True
         else:
-            print("!! Kein https-Zertifikat möglich ('pip install cryptography'). Die Handy-Kamera funktioniert so nicht.")
+            say("!! Kein https-Zertifikat möglich ('pip install cryptography'). Die Handy-Kamera funktioniert so nicht.")
         threading.Thread(target=phone.serve_forever, daemon=True).start()
 
-    print(f"Foto-Server läuft (Fotos werden nach {args.ttl:g} h gelöscht)")
+    say(f"Foto-Server läuft (Fotos werden nach {args.ttl:g} Minuten gelöscht)")
 
     # Tunnel
     if args.public_url:
@@ -643,33 +766,36 @@ def main():
         if not exe and not args.no_install:
             exe = install_cloudflared()
         if not exe:
-            print("\n!! cloudflared fehlt. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
-            print("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
+            say("\n!! cloudflared fehlt. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
+            say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
         else:
-            print("Starte Cloudflare-Tunnel …")
+            say("Starte Cloudflare-Tunnel …")
             threading.Thread(target=tunnel_loop, args=(exe, args.port), daemon=True).start()
             for _ in range(90):
                 if State.public_url:
                     break
                 time.sleep(0.5)
             if not State.public_url:
-                print("!! Noch keine Tunnel-Adresse. Internetverbindung prüfen. Es wird weiter versucht.")
+                say("!! Noch keine Tunnel-Adresse. Internetverbindung prüfen. Es wird weiter versucht.")
 
-    print()
-    print(f"Laptop-Seite:  http://localhost:{args.port}/")
+    say()
+    say(f"Laptop-Seite:  http://localhost:{args.port}/")
     if lan_url():
-        print(f"Handy-Seite:   {lan_url()}   (QR dafür steht auf der Laptop-Seite)")
+        say(f"Handy-Seite:   {lan_url()}   (QR dafür steht im Admin-Fenster)")
     elif not args.no_lan:
-        print("!! Keine WLAN-Adresse gefunden. Mit --lan-ip 192.168.x.x angeben.")
+        say("!! Keine WLAN-Adresse gefunden. Mit --lan-ip 192.168.x.x angeben.")
     if State.public_url:
-        print(f"Abhol-Adresse (nur per Token): {State.public_url}")
-    print("Beenden mit Strg+C\n")
+        say(f"Abhol-Adresse (nur per Token): {State.public_url}")
+    say("Beenden mit Strg+C\n")
 
     if not args.no_browser:
         try:
             webbrowser.open(f"http://localhost:{args.port}/")
         except Exception:  # noqa: BLE001
             pass
+
+    if not args.no_admin:
+        open_admin_window(args.port)
 
     try:
         while True:
@@ -682,6 +808,8 @@ def main():
             State.cond.notify_all()
         if State.tunnel_proc is not None:
             State.tunnel_proc.terminate()
+        if State.admin_proc is not None:
+            State.admin_proc.terminate()
         local.shutdown()
         if phone:
             phone.shutdown()
