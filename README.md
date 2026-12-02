@@ -377,6 +377,7 @@ Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Han
 ## Anpassen
 
 - **Filter ändern oder ergänzen:** In `foto.html` die Liste `FILTERS` bearbeiten. Jeder Eintrag hat einen Namen und beliebige der Werte `gray`, `sepia` (0 bis 1), `sat`, `contrast`, `bright` (Faktoren, 1 = unverändert), `tint` (Faktoren für Rot, Grün, Blau) und `vignette` (0 bis 1). Änderungen an `foto.html` müssen nach GitHub gepusht werden.
+- **Logo über dem Foto:** Zwei PNG-Dateien mit transparentem Hintergrund neben `foto.html` ablegen: `logo-quer.png` (für das Format Quer, am besten 16:9, z. B. 2560×1440) und `logo-hochkant.png` (für Hochkant 3:4 und 9:16, am besten 9:16, z. B. 1080×1920). Das PNG wird vollflächig über das Foto gelegt, an den transparenten Stellen sieht man das Foto. Es liegt über dem Filter (wird also nicht eingefärbt), ist in Vorschau und Download enthalten und wird bei abweichendem Seitenverhältnis mittig zugeschnitten. Fehlt eine Datei, gibt es für dieses Format kein Logo. Die Dateien müssen nach GitHub gepusht werden (`git add logo-*.png`, commit, push), weil `foto.html` auf GitHub Pages läuft. Dateinamen ändern: `LOGO_FILES` oben in `foto.html`.
 - **Aussehen:** Farben stehen oben in `style.css` unter `:root`.
 - **Titel, Countdown, Foto-Größe:** `config.js`.
 - **Eigene Adresse der Seite (z. B. eigene Domain):** `PAGES_URL` in `config.js` und `--origin` beim Server setzen.

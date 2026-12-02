@@ -57,6 +57,30 @@
     { id: "hochkant-9x16", label: "Hochkant 9:16", ratio: 9 / 16 },
   ];
 
+  // ---------- Logo-Overlay ----------
+  // Je ein PNG für Querformat und Hochkant, liegen neben foto.html. Das PNG wird vollflächig über das
+  // Foto gelegt, transparente Bereiche zeigen das Foto. Fehlt die Datei, gibt es einfach kein Logo.
+  // Am besten im selben Seitenverhältnis wie das Foto: quer 16:9 (z. B. 2560×1440), hochkant 9:16
+  // (z. B. 1080×1920). Bei 3:4 wird das Hochkant-PNG mittig zugeschnitten (cover).
+  const LOGO_FILES = { quer: "logo-quer.png", hochkant: "logo-hochkant.png" };
+  const logos = { quer: null, hochkant: null };
+  function loadLogo(kind) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => { logos[kind] = img; resolve(); };
+      img.onerror = () => resolve();
+      img.src = LOGO_FILES[kind] + "?v=" + Date.now();
+    });
+  }
+
+  function drawLogo(ctx, w, h) {
+    const logo = w >= h ? logos.quer : logos.hochkant;
+    if (!logo) return;
+    const s = Math.max(w / logo.naturalWidth, h / logo.naturalHeight); // füllt das Bild komplett
+    const sw = w / s, sh = h / s;
+    ctx.drawImage(logo, (logo.naturalWidth - sw) / 2, (logo.naturalHeight - sh) / 2, sw, sh, 0, 0, w, h);
+  }
+
   // Ausschnitt aus der Mitte des Originals berechnen
   function cropRect(w, h, ratio) {
     if (!ratio) return { x: 0, y: 0, w: w, h: h };
@@ -152,6 +176,7 @@
     if (FILTERS[curFilter].name !== "Original") {
       ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
     }
+    drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
     [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
     [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
   }
@@ -200,6 +225,7 @@
     } catch (e) {
       return showError("Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
     }
+    await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
