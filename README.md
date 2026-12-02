@@ -85,7 +85,17 @@ python --version
 | **Schlüssel** | Erzeugt einen zufälligen Kopplungsschlüssel (`.pairkey`). |
 | **Browser** | Öffnet die Laptop-Seite. |
 
-Mit `--no-install` wird nichts automatisch heruntergeladen oder installiert.
+**Alles Fehlende wird automatisch installiert** (einmalig, Internet nötig):
+
+| Was | Wofür | Wie |
+|---|---|---|
+| `cryptography` | https-Zertifikat für das Handy | per pip |
+| `segno` | QR-Code im Admin-Fenster | per pip |
+| `pillow` | Foto-Vorschau im Admin-Fenster | per pip |
+| `cloudflared` | Tunnel für die Foto-Abholung | Download von GitHub nach `bin/` |
+| `tkinter` | Admin-Fenster | Windows/macOS-Python von python.org bringen es mit. Bei Linux (`apt`/`dnf`) und Homebrew wird es nachinstalliert, wenn dafür Rechte vorhanden sind (root oder `sudo` ohne Passwort). Sonst Hinweis im Terminal. |
+
+Fehlt pip selbst, wird es über `ensurepip` nachgeholt. Schlägt eine Installation fehl, steht im Terminal, was manuell zu tun ist; der Server läuft trotzdem (ohne diese Funktion). Mit `--no-install` wird nichts automatisch heruntergeladen oder installiert.
 
 ### Windows-Firewall (nur beim ersten Start)
 
@@ -214,7 +224,7 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 | `--no-lan` | aus | Kein Handy zulassen. Nur Laptop-Kamera. |
 | `--lan-ip 192.168.1.23` | automatisch | WLAN-Adresse des Laptops, falls die automatische Erkennung die falsche nimmt (VPN, mehrere Netzwerkkarten). |
 | `--key abc123` | zufällig | Eigener Kopplungsschlüssel (6–64 Zeichen: Buchstaben, Ziffern, `_`, `-`). |
-| `--no-install` | aus | Nichts automatisch herunterladen/installieren (cloudflared, cryptography). |
+| `--no-install` | aus | Nichts automatisch herunterladen/installieren (cloudflared, cryptography, segno, pillow, tkinter). |
 | `--no-browser` | aus | Laptop-Seite nicht automatisch im Browser öffnen. |
 | `--no-admin` | aus | Admin-Fenster nicht automatisch öffnen. |
 
@@ -254,7 +264,7 @@ Weitere Schutzmaßnahmen:
 |---|---|
 | **GitHub** | Liefert `foto.html` (Code) über GitHub Pages und beim ersten Start die cloudflared-Programmdatei. Fotos laufen nie darüber. |
 | **Cloudflare (Tunnel)** | Leitet die Abrufe der Fotos durch. Technisch sieht Cloudflare den Datenverkehr, wie bei jedem Tunnel/Proxy. |
-| **PyPI** | Einmalig beim Installieren von `cryptography`. |
+| **PyPI** | Einmalig beim Installieren von `cryptography`, `segno` und `pillow`. |
 
 Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 

@@ -27,6 +27,7 @@ import datetime
 import hmac
 import ipaddress
 import json
+import os
 import platform
 import re
 import secrets
@@ -446,24 +447,71 @@ def load_key(cli_key):
 
 
 # ---------- Zertifikat für das Handy (https) ----------
-def import_cryptography(auto_install):
+def _pip(args_):
+    """pip ausführen (mit den Varianten, die je nach Python-Installation nötig sind)."""
+    for extra in ([], ["--break-system-packages"], ["--user"]):
+        r = subprocess.run([sys.executable, "-m", "pip"] + args_ + extra, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            return True
+    return False
+
+
+def ensure_package(name, pip_name=None, why="", auto_install=True):
+    """Python-Paket importieren; fehlt es, automatisch per pip installieren. True, wenn danach vorhanden."""
+    import importlib
     try:
-        import cryptography  # noqa: F401
+        importlib.import_module(name)
         return True
     except ImportError:
         if not auto_install:
             return False
-    say("Installiere 'cryptography' (einmalig, für das https-Zertifikat) …")
-    for extra in ([], ["--break-system-packages"], ["--user"]):
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "cryptography"] + extra,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
-            break
+    pip_name = pip_name or name
+    say(f"Installiere '{pip_name}' (einmalig{', ' + why if why else ''}) …")
+    ok = _pip(["install", "--quiet", pip_name])
+    if not ok:  # pip selbst fehlt? Dann nachinstallieren und noch einmal versuchen
+        subprocess.run([sys.executable, "-m", "ensurepip", "--upgrade"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ok = _pip(["install", "--quiet", pip_name])
+    importlib.invalidate_caches()
     try:
-        import cryptography  # noqa: F401
+        importlib.import_module(name)
         return True
     except ImportError:
+        say(f"!! '{pip_name}' konnte nicht installiert werden (Internet? Manuell: pip install {pip_name})")
         return False
+
+
+def ensure_tkinter(auto_install=True):
+    """tkinter (für das Admin-Fenster). Windows/macOS-Python bringen es mit, bei Linux/Homebrew wird nachinstalliert."""
+    try:
+        import tkinter  # noqa: F401
+        return True
+    except ImportError:
+        if not auto_install:
+            return False
+    cmds = []
+    ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+    if sys.platform.startswith("linux") and shutil.which("apt-get"):
+        pre = [] if (hasattr(os, "geteuid") and os.geteuid() == 0) else (["sudo", "-n"] if shutil.which("sudo") else None)
+        if pre is not None:
+            cmds.append(pre + ["apt-get", "install", "-y", "python3-tk"])
+    elif sys.platform.startswith("linux") and shutil.which("dnf"):
+        cmds.append(([] if (hasattr(os, "geteuid") and os.geteuid() == 0) else ["sudo", "-n"]) + ["dnf", "install", "-y", "python3-tkinter"])
+    elif sys.platform == "darwin" and shutil.which("brew"):
+        cmds.append(["brew", "install", f"python-tk@{ver}"])
+    for cmd in cmds:
+        say("Installiere tkinter für das Admin-Fenster (" + " ".join(cmd[-2:]) + ") …")
+        try:
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        import importlib
+        importlib.invalidate_caches()
+        try:
+            import tkinter  # noqa: F401,F811
+            return True
+        except ImportError:
+            pass
+    return False
 
 
 def ensure_cert(ip, auto_install):
@@ -477,7 +525,7 @@ def ensure_cert(ip, auto_install):
         fresh = False
     if fresh:
         return str(cert_f), str(key_f)
-    if not import_cryptography(auto_install):
+    if not ensure_package("cryptography", why="für das https-Zertifikat", auto_install=auto_install):
         return None
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -662,47 +710,22 @@ def admin_delete(tokens=None):
     return n
 
 
-def run_admin_window():
+def run_admin_window(auto_install=True):
     """Admin-Fenster (tkinter) im Hauptthread. Gibt False zurück, wenn es nicht möglich ist."""
-    try:
-        import tkinter  # noqa: F401
-    except ImportError:
-        say("!! Kein Admin-Fenster: Python ohne tkinter. Windows/macOS: Python von python.org installieren; Linux: sudo apt install python3-tk")
+    if not ensure_tkinter(auto_install):
+        say("!! Kein Admin-Fenster: tkinter fehlt. Windows/macOS: Python von python.org installieren (mit tkinter); Linux: sudo apt install python3-tk")
         return False
     sys.path.insert(0, str(ROOT))
     import admin_gui
     try:
         admin_gui.run({
-            "snapshot": admin_snapshot, "delete": admin_delete, "install": install_pkg,
-            "title": "Foto-Aktion",
+            "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
+            "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except admin_gui.NoDisplay as e:
         say(f"!! Kein Admin-Fenster möglich: {e}")
         return False
     return True
-
-
-def install_pkg(name, pip_name=None):
-    """Kleines Python-Paket bei Bedarf automatisch installieren; True, wenn danach importierbar."""
-    import importlib
-    try:
-        importlib.import_module(name)
-        return True
-    except ImportError:
-        pass
-    pip_name = pip_name or name
-    say(f"Installiere '{pip_name}' (einmalig, für das Admin-Fenster) …")
-    for extra in ([], ["--break-system-packages"], ["--user"]):
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", pip_name] + extra,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if r.returncode == 0:
-            break
-    importlib.invalidate_caches()
-    try:
-        importlib.import_module(name)
-        return True
-    except ImportError:
-        return False
 
 
 def main():
@@ -788,7 +811,7 @@ def main():
 
     try:
         # Admin-Fenster läuft im Hauptthread; wird es geschlossen (und bestätigt), endet der Server
-        if args.no_admin or not run_admin_window():
+        if args.no_admin or not run_admin_window(not args.no_install):
             while True:
                 time.sleep(1)
     except KeyboardInterrupt:
