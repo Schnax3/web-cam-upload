@@ -46,7 +46,9 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
 | `laptop.html` | Steuerzentrale auf dem Laptop. |
 | `handy.html` | Externe Kamera auf dem Handy. Zeigt nur das Kamerabild, keine Bedienelemente. |
 | `foto.html` | Seite für Besucher nach dem Scannen (läuft auf GitHub Pages): Vorschau, 9 Filter, Herunterladen, Teilen. |
-| `start.bat` / `start.sh` | Doppelklick-Start für Windows bzw. Linux/macOS. |
+| `run.py` | **Einheitlicher Start:** startet Foto-Server und Admin-Fenster in einem Programm. |
+| `admin_gui.py` | Das Admin-Fenster (wird von `run.py` bzw. dem Server geladen). |
+| `start.bat` / `start.sh` | Doppelklick-Start für Windows bzw. Linux/macOS (rufen `run.py` auf). |
 | `config.js` | Einstellungen (Seiten-Adresse, Countdown, Foto-Größe, Titel). |
 | `common.js`, `style.css`, `lib/qrcode.js` | Gemeinsamer Code, Aussehen, QR-Erzeugung (alles lokal, kein CDN). |
 | `index.html` | Startseite für GitHub Pages. |
@@ -110,7 +112,7 @@ Windows fragt, ob Python im Netzwerk kommunizieren darf. **Zugriff in privaten N
 Windows: Doppelklick auf **`start.bat`**. Linux/macOS: **`./start.sh`**. Oder im Terminal:
 
 ```
-python foto_server.py
+python run.py
 ```
 
 Ausgabe, z. B.:
@@ -211,7 +213,7 @@ Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/
 
 Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Neuladen. `foto.html` auf GitHub Pages liest `config.js` nicht.
 
-### `foto_server.py`
+### `run.py` (Optionen, gelten auch für `foto_server.py`)
 
 | Option | Standard | Bedeutung |
 |---|---|---|
@@ -280,7 +282,7 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 ## Probleme und Lösungen
 
 **Laptop-Seite zeigt „Server nicht erreichbar“**
-- Läuft `foto_server.py` noch? Das Terminal-Fenster darf nicht geschlossen sein.
+- Läuft `run.py` noch? Das Terminal-Fenster darf nicht geschlossen sein.
 - Die Seite muss unter `http://localhost:8765/` geöffnet sein, nicht unter der GitHub-Pages-Adresse.
 - Port belegt? Mit `--port 8770` starten und `http://localhost:8770/` öffnen.
 
