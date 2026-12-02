@@ -27,7 +27,6 @@ import datetime
 import hmac
 import ipaddress
 import json
-import os
 import platform
 import re
 import secrets
@@ -46,7 +45,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-LOG = collections.deque(maxlen=400)  # Ereignisse für das Admin-Fenster
+LOG = collections.deque(maxlen=400)  # (Nr, Zeit, Text) für das Admin-Fenster
+LOG_N = [0]
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -69,7 +69,8 @@ def say(*parts):
     msg = " ".join(str(p) for p in parts)
     for line in msg.splitlines():
         if line.strip():
-            LOG.append((time.time(), line.rstrip()))
+            LOG_N[0] += 1
+            LOG.append((LOG_N[0], time.time(), line.rstrip()))
     try:
         print(msg, flush=True)
     except (OSError, ValueError):  # z. B. kein Terminal vorhanden
@@ -81,7 +82,6 @@ class State:
     phone_port = 8766
     tls = False
     ttl = 10 * 60
-    admin_proc = None
     was_phone = False
     photos = ROOT / "photos"
     public_url = None
@@ -254,26 +254,6 @@ class Handler(BaseHTTPRequestHandler):
                     "latest": latest, "tunnel": State.public_url is not None,
                 })
 
-        if path == "/admin/state":  # Admin-Fenster
-            if not self.local_only():
-                return self.reply_json(403, {"error": "nur lokal"})
-            now = time.time()
-            photos = []
-            if State.photos.is_dir():
-                for f in State.photos.glob("*.jpg"):
-                    try:
-                        st = f.stat()
-                    except OSError:
-                        continue
-                    photos.append({"token": f.stem, "size": st.st_size, "age": int(now - st.st_mtime),
-                                   "left": max(0, int(State.ttl - (now - st.st_mtime)))})
-            photos.sort(key=lambda p: p["age"])
-            return self.reply_json(200, {
-                "phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
-                "ttl": State.ttl, "photos": photos,
-                "log": [{"t": datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S"), "m": m} for t, m in list(LOG)[-200:]],
-            })
-
         if path == "/stream":  # Livebild des Handys als Motion-JPEG
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
@@ -387,33 +367,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply_json(409, {"error": "kein Handy verbunden"})
                 State.cmds.append(cmd)
             return self.reply_json(200, {"ok": True})
-
-        if path == "/admin/delete":  # Fotos löschen (einzeln oder alle)
-            if not self.local_only():
-                return self.reply_json(403, {"error": "nur lokal"})
-            body = self.read_body(1024)
-            if body is None:
-                return
-            try:
-                req = json.loads(body)
-                token, everything = req.get("token"), req.get("all") is True
-            except (ValueError, AttributeError):
-                return self.reply_json(400, {"error": "ungültig"})
-            n = 0
-            if everything:
-                files = list(State.photos.glob("*.jpg")) if State.photos.is_dir() else []
-            elif isinstance(token, str) and TOKEN_RE.match(token):
-                files = [State.photos / f"{token}.jpg"]
-            else:
-                return self.reply_json(400, {"error": "ungültig"})
-            for f in files:
-                try:
-                    f.unlink()
-                    n += 1
-                except OSError:
-                    pass
-            say(f"  Admin: {n} Foto(s) gelöscht")
-            return self.reply_json(200, {"deleted": n})
 
         return self.reply_json(404, {"error": "nicht gefunden"})
 
@@ -675,42 +628,81 @@ def tunnel_loop(exe, port):
         time.sleep(delay)
 
 
-def find_app_browser():
-    """Chrome, Edge oder Chromium finden (für ein Fenster ohne Tabs und Adressleiste)."""
-    names = ["msedge", "chrome", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave"]
-    for n in names:
-        p = shutil.which(n)
-        if p:
-            return p
-    cands = []
-    for base in filter(None, (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA"))):
-        cands += [Path(base) / "Microsoft/Edge/Application/msedge.exe", Path(base) / "Google/Chrome/Application/chrome.exe"]
-    cands += [Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
-              Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")]
-    for c in cands:
-        if c.is_file():
-            return str(c)
-    return None
+def admin_snapshot():
+    """Daten für das Admin-Fenster."""
+    now = time.time()
+    photos = []
+    if State.photos.is_dir():
+        for f in State.photos.glob("*.jpg"):
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
+                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
+    photos.sort(key=lambda p: p["age"])
+    return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
+            "ttl": State.ttl, "photos": photos, "log": list(LOG)}
 
 
-def open_admin_window(port):
-    """Admin-Oberfläche als eigenes Fenster (App-Modus). Ohne passenden Browser: normaler Browser-Tab."""
-    url = f"http://localhost:{port}/admin.html"
-    exe = find_app_browser()
-    if exe:
+def admin_delete(tokens=None):
+    """Fotos löschen: Liste von Tokens oder None für alle."""
+    if tokens is None:
+        files = list(State.photos.glob("*.jpg")) if State.photos.is_dir() else []
+    else:
+        files = [State.photos / f"{t}.jpg" for t in tokens if TOKEN_RE.match(t)]
+    n = 0
+    for f in files:
         try:
-            State.admin_proc = subprocess.Popen(
-                [exe, f"--app={url}", "--window-size=1100,760", f"--user-data-dir={ROOT / '.admin-profile'}",
-                 "--no-first-run", "--no-default-browser-check"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
+            f.unlink()
+            n += 1
         except OSError:
             pass
-    say(f"  Kein Chrome/Edge gefunden, Admin-Seite öffnet im Browser: {url}")
+    say(f"  Admin: {n} Foto(s) gelöscht")
+    return n
+
+
+def run_admin_window():
+    """Admin-Fenster (tkinter) im Hauptthread. Gibt False zurück, wenn es nicht möglich ist."""
     try:
-        webbrowser.open(url)
-    except Exception:  # noqa: BLE001
+        import tkinter  # noqa: F401
+    except ImportError:
+        say("!! Kein Admin-Fenster: Python ohne tkinter. Windows/macOS: Python von python.org installieren; Linux: sudo apt install python3-tk")
+        return False
+    sys.path.insert(0, str(ROOT))
+    import admin_gui
+    try:
+        admin_gui.run({
+            "snapshot": admin_snapshot, "delete": admin_delete, "install": install_pkg,
+            "title": "Foto-Aktion",
+        })
+    except admin_gui.NoDisplay as e:
+        say(f"!! Kein Admin-Fenster möglich: {e}")
+        return False
+    return True
+
+
+def install_pkg(name, pip_name=None):
+    """Kleines Python-Paket bei Bedarf automatisch installieren; True, wenn danach importierbar."""
+    import importlib
+    try:
+        importlib.import_module(name)
+        return True
+    except ImportError:
         pass
+    pip_name = pip_name or name
+    say(f"Installiere '{pip_name}' (einmalig, für das Admin-Fenster) …")
+    for extra in ([], ["--break-system-packages"], ["--user"]):
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", pip_name] + extra,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            break
+    importlib.invalidate_caches()
+    try:
+        importlib.import_module(name)
+        return True
+    except ImportError:
+        return False
 
 
 def main():
@@ -726,7 +718,7 @@ def main():
     ap.add_argument("--key", help="Schlüssel für die Handy-Kopplung (Standard: zufällig, in .pairkey gespeichert)")
     ap.add_argument("--no-install", action="store_true", help="Nichts automatisch herunterladen/installieren")
     ap.add_argument("--no-browser", action="store_true", help="Laptop-Seite nicht automatisch im Browser öffnen")
-    ap.add_argument("--no-admin", action="store_true", help="Admin-Fenster nicht automatisch öffnen")
+    ap.add_argument("--no-admin", action="store_true", help="Kein Admin-Fenster öffnen")
     args = ap.parse_args()
 
     State.http_port = args.port
@@ -794,12 +786,11 @@ def main():
         except Exception:  # noqa: BLE001
             pass
 
-    if not args.no_admin:
-        open_admin_window(args.port)
-
     try:
-        while True:
-            time.sleep(1)
+        # Admin-Fenster läuft im Hauptthread; wird es geschlossen (und bestätigt), endet der Server
+        if args.no_admin or not run_admin_window():
+            while True:
+                time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:
@@ -808,8 +799,6 @@ def main():
             State.cond.notify_all()
         if State.tunnel_proc is not None:
             State.tunnel_proc.terminate()
-        if State.admin_proc is not None:
-            State.admin_proc.terminate()
         local.shutdown()
         if phone:
             phone.shutdown()

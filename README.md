@@ -117,18 +117,20 @@ Abhol-Adresse (nur per Token): https://xyz-abc.trycloudflare.com
 Es öffnen sich von selbst zwei Fenster:
 
 - die **Laptop-Seite** im Browser (Kamera + QR, siehe unten) und
-- das **Admin-Fenster**, ein eigenes Fenster ohne Tabs und Adressleiste (Chrome oder Edge im App-Modus, wird automatisch gefunden). Findet der Server keinen der beiden, öffnet sich die Admin-Seite als normaler Browser-Tab (`http://localhost:8765/admin.html`).
+- das **Admin-Fenster**, ein eigenes Python-Fenster (kein Browser, siehe unten).
 
-Das Terminal-Fenster muss während der Aktion offen bleiben. Mit `--no-admin` wird das Admin-Fenster nicht geöffnet, mit `--no-browser` nicht die Laptop-Seite.
+Das Terminal-Fenster muss während der Aktion offen bleiben. Mit `--no-admin` wird kein Admin-Fenster geöffnet, mit `--no-browser` nicht die Laptop-Seite.
 
 ### Das Admin-Fenster
 
-Hier stehen alle Dinge, die nicht auf die Laptop-Seite sollen (nur lokal erreichbar, nie über den Tunnel oder das WLAN):
+Das Admin-Fenster ist ein normales Programmfenster (Python/tkinter) und läuft im selben Programm wie der Server. Hier stehen alle Dinge, die nicht auf die Laptop-Seite sollen. Es ist von außen nicht erreichbar, weil es keine Netzwerkschnittstelle hat. Beim ersten Start werden die kleinen Pakete `segno` (QR-Code) und `pillow` (Foto-Vorschau) automatisch installiert. Ohne `pillow` fehlt nur die Vorschau.
 
 - **Handy koppeln:** der QR-Code (mit Link und Hinweis zur Zertifikatswarnung). Er ist **nicht mehr** auf der Laptop-Seite zu sehen.
 - **Status:** Server, Tunnel, Handy verbunden, aktuelle Abhol-Adresse.
-- **Fotos:** alle gespeicherten Fotos als Vorschau mit Restzeit, **Löschen** pro Foto und **Alle löschen**. Wird das Foto gelöscht, das auf der Laptop-Seite als QR steht, geht diese Hälfte wieder auf „Gleich geht's los“.
+- **Fotos:** Liste aller gespeicherten Fotos mit Uhrzeit, Restzeit und Größe, Vorschau des ausgewählten Fotos, **Auswahl löschen** (Mehrfachauswahl mit Strg/Umschalt) und **Alle löschen**. Wird das Foto gelöscht, das auf der Laptop-Seite als QR steht, geht diese Hälfte wieder auf „Gleich geht's los“.
 - **Protokoll:** Fotos gespeichert/gelöscht, Handy verbunden/getrennt, Tunnel-Adresse und Fehler.
+
+Schließt du das Admin-Fenster, fragt es „Server beenden?“. Bei „Ja“ endet der Server (wie Strg+C im Terminal). Fehlt `tkinter` (bei Windows/macOS mit Python von python.org immer dabei; Linux: `sudo apt install python3-tk`) oder gibt es keinen Bildschirm, läuft der Server ohne Admin-Fenster weiter und schreibt einen Hinweis ins Terminal.
 
 ### Die Laptop-Seite
 
@@ -180,7 +182,7 @@ Nach dem Scannen öffnet sich `foto.html`:
 
 ### Beenden
 
-Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Das Admin-Fenster schließt sich mit. Die Fotos im Ordner `photos/` werden nach 10 Minuten (`--ttl`) automatisch gelöscht. Sofort löschen: im Admin-Fenster „Alle löschen“.
+Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/` werden nach 10 Minuten (`--ttl`) automatisch gelöscht. Sofort löschen: im Admin-Fenster „Alle löschen“.
 
 ---
 
@@ -354,8 +356,6 @@ Die Filter rechnen jeden Pixel selbst (Sepia, Graustufen, Sättigung, Kontrast, 
 | Anfrage | Wer darf | Zweck |
 |---|---|---|
 | `GET /info` | Laptop | Abhol-Adresse, Aufbewahrungszeit, Handy-Link. |
-| `GET /admin/state` | Laptop | Admin-Fenster: Status, Fotoliste mit Restzeit, Protokoll, Handy-Link. |
-| `POST /admin/delete` | Laptop | Ein Foto (`{"token":…}`) oder alle (`{"all":true}`) löschen. |
 | `GET /status` | Laptop | Handy verbunden?, Zähler und Token des letzten Handy-Fotos, Token des letzten Fotos überhaupt (`latest`), Tunnel bereit? Die Laptop-Seite fragt das jede Sekunde ab. |
 | `GET /stream` | Laptop | Livebild des Handys (Motion-JPEG). |
 | `POST /cmd` | Laptop | Befehl `shoot` an das Handy. |
