@@ -54,6 +54,11 @@ def run(api, auto_close_ms=None):
     root.geometry("1080x740")
     root.minsize(860, 600)
     root.configure(bg=BG)
+    # Fenster in den Vordergrund holen (sonst liegt es leicht hinter dem Browser)
+    root.lift()
+    root.attributes("-topmost", True)
+    root.after(800, lambda: root.attributes("-topmost", False))
+    root.focus_force()
 
     style = ttk.Style(root)
     try:
