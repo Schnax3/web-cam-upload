@@ -675,8 +675,17 @@ def tunnel_loop(exe, port):
                 say("   Hinweis: Dieser Rechner erreicht api.trycloudflare.com nicht. Prüfen: Internet, VPN/Proxy, Firewall/Virenscanner,")
                 say("   Schul-/Firmennetz (blockiert oft). Test: https://api.trycloudflare.com im Browser öffnen oder anderes Netz (Handy-Hotspot) probieren.")
             delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
+            if any(" 429" in ln or "too many" in ln.lower() for ln in last_lines):
+                # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
+                delay = 300
+                say("   Hinweis: Cloudflare hat zu viele Tunnel-Anfragen von diesem Anschluss abgelehnt (429). Es wird 5 Minuten")
+                say("   gewartet, bitte nichts neu starten (jeder Start fragt erneut an). Zwischendurch gehen Laptop-Seite und Handy,")
+                say("   nur die Foto-Abholung per QR geht erst, wenn der Tunnel steht.")
         say(f"!! Tunnel wurde beendet, neuer Versuch in {delay} s …")
-        time.sleep(delay)
+        for _ in range(int(delay * 2)):  # in kleinen Schritten warten, damit Beenden sofort klappt
+            if State.stopping:
+                break
+            time.sleep(0.5)
 
 
 def admin_snapshot():
