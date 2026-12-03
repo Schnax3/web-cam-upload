@@ -626,7 +626,7 @@ def install_cloudflared():
     return str(target)
 
 
-SSH_URL_RE = re.compile(r"https://(?!admin\.)[a-z0-9-]+\.(?:lhr\.life|localhost\.run)\b")
+SSH_URL_RE = re.compile(r"https://(?!admin\.)[a-z0-9.-]+\.(?:lhr\.life|localhost\.run)\b")
 
 
 def run_tunnel_process(kind, cmd):
@@ -701,7 +701,7 @@ def tunnel_loop(exe, port):
     while not State.stopping:
         State.public_url = None
         ran_ok = False
-        all_lines = []
+        cf_lines = []
         for kind in list(providers):
             if State.stopping:
                 return
@@ -722,13 +722,14 @@ def tunnel_loop(exe, port):
             say(f"!! Tunnel über {kind} konnte nicht aufgebaut werden. Letzte Meldungen:")
             for ln in lines or ["(keine Ausgabe)"]:
                 say("   " + ln[:200])
-            all_lines += lines
+            if kind == "cloudflared":
+                cf_lines += lines
         if ran_ok:
             delay = 3
             say("!! Tunnel wurde beendet, neuer Versuch in 3 s …")
             time.sleep(3)
             continue
-        text = " ".join(all_lines).lower()
+        text = " ".join(cf_lines).lower()
         delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
         if " 429" in text or "too many" in text:
             # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
