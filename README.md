@@ -347,7 +347,8 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 
 | Port | Adresse | Zweck |
 |---|---|---|
-| `8765` (HTTP) | nur `127.0.0.1` | Laptop-Seite und Steuerung. `localhost` zählt für Browser als sicher (Kamera funktioniert). Der Cloudflare-Tunnel zeigt ebenfalls auf diesen Port, dort kommen aber nur Abrufe von `/img/<Token>` durch. |
+| `8765` (HTTP) | nur `127.0.0.1` | Laptop-Seite und Steuerung. `localhost` zählt für Browser als sicher (Kamera funktioniert). Die Tunnel zeigen **nicht** auf diesen Port, sondern auf `8767` (`--tunnel-port`). |
+| `8767` (HTTP) | nur `127.0.0.1` | Nur für die Tunnel. Jede Anfrage gilt hier als „von außen“: nur `GET /img/<Token>` geht durch, auch wenn ein Tunnel keine Kopfzeilen mitschickt. |
 | `8766` (HTTPS) | WLAN (`0.0.0.0`) | Nur für das Handy. Selbstsigniertes Zertifikat für die WLAN-Adresse, weil Browser die Kamera nur über https erlauben. |
 
 ### Handy → Laptop
