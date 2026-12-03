@@ -28,4 +28,4 @@ if __name__ == "__main__":
     try:
         foto_server.main()
     except KeyboardInterrupt:
-        pass
+        print("\nBeendet.")

@@ -728,14 +728,22 @@ def run_admin_window(auto_install=True):
         say("!! Kein Admin-Fenster: tkinter fehlt. Windows/macOS: Python von python.org installieren (mit tkinter); Linux: sudo apt install python3-tk")
         return False
     sys.path.insert(0, str(ROOT))
-    import admin_gui
+    say("Admin-Fenster wird vorbereitet (beim ersten Start werden Pakete installiert, das kann ca. 30 Sekunden dauern) …")
     try:
+        import admin_gui
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
-    except admin_gui.NoDisplay as e:
-        say(f"!! Kein Admin-Fenster möglich: {e}")
+    except KeyboardInterrupt:
+        raise
+    except Exception as e:  # noqa: BLE001 - der Server soll auch ohne Fenster weiterlaufen
+        import traceback
+        if type(e).__name__ == "NoDisplay":
+            say(f"!! Kein Admin-Fenster möglich: {e}")
+        else:
+            say("!! Admin-Fenster ist abgestürzt (der Server läuft weiter):")
+            say(traceback.format_exc())
         return False
     return True
 
@@ -841,4 +849,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except KeyboardInterrupt:
+        print("\nBeendet.")
         sys.exit(0)
