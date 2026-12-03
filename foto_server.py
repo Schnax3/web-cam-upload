@@ -637,9 +637,24 @@ def run_tunnel_process(kind, cmd):
     except OSError as e:
         return False, [f"{kind} lässt sich nicht starten: {e}"]
     State.tunnel_proc = proc
+    say(f"  Versuche Tunnel über {kind} …")
     pattern = URL_RE if kind == "cloudflared" else SSH_URL_RE
     url = None
     timer = None
+    got_url = []
+
+    def watchdog(p=proc):
+        # Kommt innerhalb von 45 s keine Adresse, den Versuch abbrechen (z. B. Verbindung wird still verworfen)
+        if not got_url and p.poll() is None:
+            say(f"!! {kind}: nach 45 s keine Adresse erhalten, Versuch wird abgebrochen.")
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+    wd = threading.Timer(45, watchdog)
+    wd.daemon = True
+    wd.start()
     published = []
     last_lines = []
 
@@ -656,6 +671,7 @@ def run_tunnel_process(kind, cmd):
         m = pattern.search(line)
         if m and not url:
             url = m.group(0)
+            got_url.append(url)
             if kind == "cloudflared":
                 # sobald der Tunnel „registered“ meldet, gilt er als bereit; sonst nach 15 s trotzdem
                 timer = threading.Timer(15, publish, args=(url,))
@@ -665,6 +681,7 @@ def run_tunnel_process(kind, cmd):
                 publish(url)
         if url and kind == "cloudflared" and "egistered tunnel connection" in line:
             publish(url)
+    wd.cancel()
     if timer:
         timer.cancel()
     State.public_url = None
@@ -691,8 +708,8 @@ def tunnel_loop(exe, port):
             if kind == "cloudflared":
                 cmd = [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
             else:
-                cmd = [ssh, "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
-                       "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=20", "-R", f"80:127.0.0.1:{port}",
+                cmd = [ssh, "-v", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
+                       "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15", "-R", f"80:127.0.0.1:{port}",
                        "nokey@localhost.run"]
             ok, lines = run_tunnel_process(kind, cmd)
             if State.stopping:
@@ -703,7 +720,7 @@ def tunnel_loop(exe, port):
                 providers.insert(0, kind)
                 break
             say(f"!! Tunnel über {kind} konnte nicht aufgebaut werden. Letzte Meldungen:")
-            for ln in lines:
+            for ln in lines or ["(keine Ausgabe)"]:
                 say("   " + ln[:200])
             all_lines += lines
         if ran_ok:
@@ -879,7 +896,7 @@ def main():
             while True:
                 time.sleep(1)
     except KeyboardInterrupt:
-        pass
+        say("Beendet (Strg+C).")
     finally:
         State.stopping = True
         with State.cond:
