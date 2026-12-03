@@ -25,4 +25,7 @@ sys.path.insert(0, ROOT)
 if __name__ == "__main__":
     import foto_server
 
-    foto_server.main()
+    try:
+        foto_server.main()
+    except KeyboardInterrupt:
+        pass

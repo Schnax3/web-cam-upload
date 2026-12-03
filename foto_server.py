@@ -671,6 +671,9 @@ def tunnel_loop(exe, port):
             say("!! Tunnel konnte nicht aufgebaut werden. Letzte Meldungen von cloudflared:")
             for ln in last_lines:
                 say("   " + ln[:200])
+            if any("trycloudflare.com" in ln and ("timeout" in ln.lower() or "deadline" in ln.lower()) for ln in last_lines):
+                say("   Hinweis: Dieser Rechner erreicht api.trycloudflare.com nicht. Prüfen: Internet, VPN/Proxy, Firewall/Virenscanner,")
+                say("   Schul-/Firmennetz (blockiert oft). Test: https://api.trycloudflare.com im Browser öffnen oder anderes Netz (Handy-Hotspot) probieren.")
             delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
         say(f"!! Tunnel wurde beendet, neuer Versuch in {delay} s …")
         time.sleep(delay)
@@ -785,13 +788,9 @@ def main():
             say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
         else:
             say("Starte Cloudflare-Tunnel …")
+            # Nicht warten: Laptop-Seite und Admin-Fenster öffnen sofort, der Tunnel baut sich im Hintergrund auf
+            # (Status im Admin-Fenster; die Adresse erscheint dort und im Protokoll, sobald er steht).
             threading.Thread(target=tunnel_loop, args=(exe, args.port), daemon=True).start()
-            for _ in range(90):
-                if State.public_url:
-                    break
-                time.sleep(0.5)
-            if not State.public_url:
-                say("!! Noch keine Tunnel-Adresse. Internetverbindung prüfen. Es wird weiter versucht.")
 
     say()
     say(f"Laptop-Seite:  http://localhost:{args.port}/")
@@ -801,6 +800,8 @@ def main():
         say("!! Keine WLAN-Adresse gefunden. Mit --lan-ip 192.168.x.x angeben.")
     if State.public_url:
         say(f"Abhol-Adresse (nur per Token): {State.public_url}")
+    elif not args.no_tunnel:
+        say("Der Tunnel startet im Hintergrund, die Abhol-Adresse erscheint gleich im Protokoll.")
     say("Beenden mit Strg+C\n")
 
     if not args.no_browser:
@@ -828,4 +829,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)
