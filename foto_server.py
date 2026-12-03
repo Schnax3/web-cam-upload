@@ -174,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") == State.pages_origin:
             self.send_header("Access-Control-Allow-Origin", State.pages_origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Expose-Headers", "X-Expires-In")
+            self.send_header("Access-Control-Expose-Headers", "X-Expires-In, Content-Length")
 
     def reply(self, code, body=b"", ctype="application/json"):
         self.send_response(code)
@@ -277,7 +277,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.extra["X-Expires-In"] = str(max(0, left))
             except OSError:
                 pass
-            return self.reply(200, data, "image/jpeg")
+            t0 = time.time()
+            self.reply(200, data, "image/jpeg")
+            if self.kind() == "remote":  # Abrufe über den Tunnel im Protokoll (hilft bei langsamen Tunneln)
+                say(f"  Foto abgerufen: {len(data) // 1024} KB in {time.time() - t0:.1f} s")
+            return
 
         # Seiten ausliefern: Laptop alles, Handy im WLAN nur die Handy-Seite
         k = self.kind()
