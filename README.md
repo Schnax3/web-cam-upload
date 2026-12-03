@@ -5,7 +5,7 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
 - **Alles wird am Laptop gesteuert.** Das Handy ist nur eine externe Kamera (Livebild, Auslösen und Kamerawechsel kommen vom Laptop). Ausgelöst wird mit der **Enter-Taste**.
 - **Für den Stand gebaut:** Ist das Handy (quer gehalten) verbunden, zeigt der Laptop nur noch dessen Livebild im Vollbild. Besucher laden ihr Foto **quer oder hochkant** (Mitte des Querbilds) herunter.
 - **Alles läuft lokal.** Nur das Abholen der Fotos geht über das Internet (GitHub-Pages-Seite + Cloudflare-Tunnel).
-- **Der Tunnel richtet sich selbst ein.** Ein Befehl startet alles, cloudflared wird bei Bedarf automatisch heruntergeladen.
+- **Der Tunnel richtet sich selbst ein.** Ein Befehl startet alles, cloudflared wird bei Bedarf automatisch heruntergeladen. Klappt Cloudflare nicht (z. B. Limit oder gesperrte Verbindung), springt automatisch ein zweiter Weg über `ssh` (localhost.run) ein, ebenfalls ohne Konto.
 - Die Fotos liegen ausschließlich auf dem Laptop und sind nur mit dem Token im QR-Code abrufbar.
 
 ## Inhalt
@@ -223,6 +223,7 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 | `--origin https://...` | `https://schnax3.github.io` | Adresse der Pages-Seite (nur Protokoll + Domain, ohne Pfad). Nur diese Seite darf Fotos im Browser abrufen. |
 | `--public-url https://...` | automatischer Tunnel | Eigene öffentliche https-Adresse (z. B. Tailscale Funnel) statt Cloudflare-Tunnel. |
 | `--no-tunnel` | aus | Keinen Tunnel starten (zum Testen). |
+| `--tunnel-port 8767` | `8767` | Interner Port (nur `127.0.0.1`), auf den die Tunnel zeigen. Dort gilt **jede** Anfrage als „von außen“: nur Fotos per Token. |
 | `--no-lan` | aus | Kein Handy zulassen. Nur Laptop-Kamera. |
 | `--lan-ip 192.168.1.23` | automatisch | WLAN-Adresse des Laptops, falls die automatische Erkennung die falsche nimmt (VPN, mehrere Netzwerkkarten). |
 | `--key abc123` | zufällig | Eigener Kopplungsschlüssel (6–64 Zeichen: Buchstaben, Ziffern, `_`, `-`). |
@@ -287,6 +288,8 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 - Port belegt? Mit `--port 8770` starten und `http://localhost:8770/` öffnen.
 
 **„Tunnel startet …“ bleibt stehen**
+- Es gibt zwei Wege ohne Konto: zuerst **Cloudflare** (`cloudflared`), danach automatisch **`ssh`** über localhost.run. Funktioniert Cloudflare nicht (Meldungen „429“ oder „context deadline exceeded“), versucht der Server sofort den ssh-Weg. Dafür braucht Windows den OpenSSH-Client (Windows 10/11: Einstellungen → Apps → Optionale Features → „OpenSSH-Client“; meist schon vorhanden, Test: `ssh -V`).
+- Bei Cloudflare-Fehler „429“ wartet der Server 5 Minuten. Nicht dauernd neu starten, jeder Start fragt erneut an.
 - Im Terminal steht der Grund. Meist keine Internetverbindung oder ein Netz, das Cloudflare-Tunnel blockiert (Firmen-/Schulnetz). Dann Handy-Hotspot für den Laptop nutzen. Der Server versucht es automatisch weiter.
 - Download von cloudflared nicht möglich? Manuell installieren (`winget install Cloudflare.cloudflared` bzw. `brew install cloudflared`) oder `--public-url` mit einem eigenen Tunnel angeben.
 - Die Tunnel-Adresse ändert sich bei jedem Start und jedem automatischen Neustart des Tunnels. **Bereits angezeigte QR-Codes funktionieren danach nicht mehr.** Neue Fotos bekommen immer die aktuelle Adresse.

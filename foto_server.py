@@ -130,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def kind(self):
         """'local' (Laptop selbst), 'lan' (Gerät im WLAN) oder 'remote' (Tunnel/Internet)."""
+        if getattr(self.server, "force_remote", False):  # eigener Port nur für Tunnel: immer „von außen“
+            return "remote"
         if any(self.headers.get(h) for h in FORWARD_HEADERS):
             return "remote"
         try:
@@ -375,6 +377,7 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     """HTTP-Server, optional mit TLS (Handshake erst im Verbindungs-Thread, blockiert also nie den Annahme-Thread)."""
     ctx = None
+    force_remote = False
 
     def get_request(self):
         sock, addr = super().get_request()
@@ -623,68 +626,106 @@ def install_cloudflared():
     return str(target)
 
 
-def tunnel_loop(exe, port):
-    """Hält den Tunnel am Laufen. Bei Abbruch wird neu gestartet (die Adresse ändert sich dann)."""
-    delay = 3
-    while not State.stopping:
-        State.public_url = None
-        try:
-            proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-        except OSError as e:
-            say(f"!! cloudflared lässt sich nicht starten: {e}")
-            time.sleep(10)
-            continue
-        State.tunnel_proc = proc
-        url = None
-        timer = None
-        published = []
-        last_lines = []
+SSH_URL_RE = re.compile(r"https://(?!admin\.)[a-z0-9-]+\.(?:lhr\.life|localhost\.run)\b")
 
-        def publish(u, p=proc):
-            if p.poll() is None and not State.stopping:
-                State.public_url = u
-                published.append(u)
-                say(f"  Tunnel bereit: {u}")
 
-        for line in proc.stdout:
-            line = line.strip()
-            if line:
-                last_lines = (last_lines + [line])[-4:]
-            m = URL_RE.search(line)
-            if m and not url:
-                url = m.group(0)
+def run_tunnel_process(kind, cmd):
+    """Einen Tunnel-Prozess starten und überwachen, bis er endet. Gibt (war_bereit, letzte_Zeilen) zurück."""
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace")
+    except OSError as e:
+        return False, [f"{kind} lässt sich nicht starten: {e}"]
+    State.tunnel_proc = proc
+    pattern = URL_RE if kind == "cloudflared" else SSH_URL_RE
+    url = None
+    timer = None
+    published = []
+    last_lines = []
+
+    def publish(u, p=proc):
+        if p.poll() is None and not State.stopping:
+            State.public_url = u
+            published.append(u)
+            say(f"  Tunnel bereit ({kind}): {u}")
+
+    for line in proc.stdout:
+        line = line.strip()
+        if line:
+            last_lines = (last_lines + [line])[-4:]
+        m = pattern.search(line)
+        if m and not url:
+            url = m.group(0)
+            if kind == "cloudflared":
                 # sobald der Tunnel „registered“ meldet, gilt er als bereit; sonst nach 15 s trotzdem
                 timer = threading.Timer(15, publish, args=(url,))
                 timer.daemon = True
                 timer.start()
-            if url and "egistered tunnel connection" in line:
+            else:
                 publish(url)
-        if timer:
-            timer.cancel()
+        if url and kind == "cloudflared" and "egistered tunnel connection" in line:
+            publish(url)
+    if timer:
+        timer.cancel()
+    State.public_url = None
+    return bool(published), last_lines
+
+
+def tunnel_loop(exe, port):
+    """Hält einen Tunnel am Laufen: Cloudflare (cloudflared) und als Ausweichlösung ssh (localhost.run).
+    Bei Abbruch wird neu gestartet (die Adresse ändert sich dann)."""
+    ssh = shutil.which("ssh")
+    providers = []
+    if exe:
+        providers.append("cloudflared")
+    if ssh:
+        providers.append("ssh")
+    delay = 3
+    while not State.stopping:
         State.public_url = None
-        if State.stopping:
-            break
-        if published:
-            delay = 3  # lief eine Weile: schnell neu starten
-        else:
-            say("!! Tunnel konnte nicht aufgebaut werden. Letzte Meldungen von cloudflared:")
-            for ln in last_lines:
+        ran_ok = False
+        all_lines = []
+        for kind in list(providers):
+            if State.stopping:
+                return
+            if kind == "cloudflared":
+                cmd = [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
+            else:
+                cmd = [ssh, "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
+                       "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=20", "-R", f"80:127.0.0.1:{port}",
+                       "nokey@localhost.run"]
+            ok, lines = run_tunnel_process(kind, cmd)
+            if State.stopping:
+                return
+            if ok:  # lief eine Weile: diesen Anbieter beim nächsten Mal zuerst versuchen
+                ran_ok = True
+                providers.remove(kind)
+                providers.insert(0, kind)
+                break
+            say(f"!! Tunnel über {kind} konnte nicht aufgebaut werden. Letzte Meldungen:")
+            for ln in lines:
                 say("   " + ln[:200])
-            if any("trycloudflare.com" in ln and ("timeout" in ln.lower() or "deadline" in ln.lower()) for ln in last_lines):
-                say("   Hinweis: Dieser Rechner erreicht api.trycloudflare.com nicht. Prüfen: Internet, VPN/Proxy, Firewall/Virenscanner,")
-                say("   Schul-/Firmennetz (blockiert oft). Test: https://api.trycloudflare.com im Browser öffnen oder anderes Netz (Handy-Hotspot) probieren.")
-            delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
-            if any(" 429" in ln or "too many" in ln.lower() for ln in last_lines):
-                # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
-                delay = 300
-                say("   Hinweis: Cloudflare hat zu viele Tunnel-Anfragen von diesem Anschluss abgelehnt (429). Es wird 5 Minuten")
-                say("   gewartet, bitte nichts neu starten (jeder Start fragt erneut an). Zwischendurch gehen Laptop-Seite und Handy,")
-                say("   nur die Foto-Abholung per QR geht erst, wenn der Tunnel steht.")
-        say(f"!! Tunnel wurde beendet, neuer Versuch in {delay} s …")
+            all_lines += lines
+        if ran_ok:
+            delay = 3
+            say("!! Tunnel wurde beendet, neuer Versuch in 3 s …")
+            time.sleep(3)
+            continue
+        text = " ".join(all_lines).lower()
+        delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
+        if " 429" in text or "too many" in text:
+            # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
+            delay = 300
+            say("   Hinweis: Cloudflare hat zu viele Tunnel-Anfragen von diesem Anschluss abgelehnt (429). Es wird 5 Minuten")
+            say("   gewartet, bitte nichts neu starten (jeder Start fragt erneut an).")
+        elif "trycloudflare.com" in text and ("timeout" in text or "deadline" in text):
+            say("   Hinweis: cloudflared erreicht api.trycloudflare.com nicht (Netz/Firewall/VPN/Proxy).")
+        if exe and not ssh:
+            say("   Tipp: Mit OpenSSH (Windows 10/11: Einstellungen → Optionale Features → OpenSSH-Client) gibt es einen zweiten Tunnel-Weg ohne Cloudflare.")
+        say(f"!! Kein Tunnel möglich, neuer Versuch in {delay} s …")
         for _ in range(int(delay * 2)):  # in kleinen Schritten warten, damit Beenden sofort klappt
             if State.stopping:
-                break
+                return
             time.sleep(0.5)
 
 
@@ -751,6 +792,7 @@ def run_admin_window(auto_install=True):
 def main():
     ap = argparse.ArgumentParser(description="Foto-Server für die Foto-Aktion")
     ap.add_argument("--port", type=int, default=8765, help="Port der Laptop-Seite (nur lokal)")
+    ap.add_argument("--tunnel-port", type=int, default=8767, help="Interner Port nur für den Tunnel (nur Fotos per Token)")
     ap.add_argument("--phone-port", type=int, default=8766, help="Port für das Handy im WLAN (https)")
     ap.add_argument("--ttl", type=float, default=10, help="Minuten, nach denen Fotos gelöscht werden (Standard 10)")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
@@ -800,14 +842,18 @@ def main():
         exe = find_cloudflared()
         if not exe and not args.no_install:
             exe = install_cloudflared()
-        if not exe:
-            say("\n!! cloudflared fehlt. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
+        if not exe and not shutil.which("ssh"):
+            say("\n!! Weder cloudflared noch ssh gefunden. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
             say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
         else:
-            say("Starte Cloudflare-Tunnel …")
+            # Tunnel zeigen auf einen eigenen Port, auf dem jede Anfrage als „von außen“ gilt (nur Fotos per Token)
+            public = Server(("127.0.0.1", args.tunnel_port), Handler)
+            public.force_remote = True
+            threading.Thread(target=public.serve_forever, daemon=True).start()
+            say("Starte Tunnel …")
             # Nicht warten: Laptop-Seite und Admin-Fenster öffnen sofort, der Tunnel baut sich im Hintergrund auf
             # (Status im Admin-Fenster; die Adresse erscheint dort und im Protokoll, sobald er steht).
-            threading.Thread(target=tunnel_loop, args=(exe, args.port), daemon=True).start()
+            threading.Thread(target=tunnel_loop, args=(exe, args.tunnel_port), daemon=True).start()
 
     say()
     say(f"Laptop-Seite:  http://localhost:{args.port}/")
