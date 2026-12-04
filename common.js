@@ -8,18 +8,50 @@
     return CFG.LOCAL_SERVER || location.origin;
   }
 
-  async function startCamera(video, facing) {
+  async function startCamera(video, facing, deviceId) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error("Kamera nicht verfügbar. Die Seite bitte über http://localhost:8765/ öffnen.");
     }
     stopCamera();
     const constraints = {
-      video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: facing } }),
+        width: { ideal: 3840 },
+        height: { ideal: 2160 },
+      },
       audio: false,
     };
     currentStream = await navigator.mediaDevices.getUserMedia(constraints);
     video.srcObject = currentStream;
     await video.play();
+  }
+
+  function cameraDevices() {
+    return navigator.mediaDevices.enumerateDevices()
+      .then((devices) => devices.filter((device) => device.kind === "videoinput"));
+  }
+
+  async function reportCameraDevices(devices) {
+    const r = await fetch(server() + "/camera-devices", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ devices: devices.map(({ deviceId, label }) => ({ deviceId, label })) }),
+    });
+    if (!r.ok) throw new Error("Kameraliste konnte nicht an den Server gesendet werden (" + r.status + ").");
+  }
+
+  async function resetCameraSelection() {
+    const r = await fetch(server() + "/camera-selection", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ selection: "auto" }),
+    });
+    if (!r.ok) throw new Error("Kameraauswahl konnte nicht zurückgesetzt werden (" + r.status + ").");
+  }
+
+  function currentCameraId() {
+    const track = currentStream && currentStream.getVideoTracks()[0];
+    return track ? track.getSettings().deviceId || "" : "";
   }
 
   function stopCamera() {
@@ -37,7 +69,7 @@
     c.height = Math.round(h * scale);
     c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
     return new Promise((resolve, reject) =>
-      c.toBlob((b) => (b ? resolve(b) : reject(new Error("Foto konnte nicht erstellt werden."))), "image/jpeg", 0.88)
+      c.toBlob((b) => (b ? resolve(b) : reject(new Error("Foto konnte nicht erstellt werden."))), "image/jpeg", 0.94)
     );
   }
 
@@ -68,6 +100,7 @@
   }
   const serverInfo = () => getJson("/info");   // { public_url, ttl, lan_url, tls }
   const serverStatus = () => getJson("/status"); // { phone, seq, token, latest, tunnel }
+  const laptopCommands = () => getJson("/laptop-commands"); // { commands }
 
   // Befehl an das Handy ("shoot" = auslösen)
   async function sendCmd(cmd) {
@@ -123,5 +156,9 @@
       d + '" fill="#000"/></svg>';
   }
 
-  window.WCU = { server, startCamera, stopCamera, snapshot, countdown, flash, serverInfo, serverStatus, sendCmd, saveBlob, viewerLink, renderQR };
+  window.WCU = {
+    server, startCamera, stopCamera, cameraDevices, reportCameraDevices, resetCameraSelection,
+    currentCameraId, snapshot, countdown, flash,
+    serverInfo, serverStatus, laptopCommands, sendCmd, saveBlob, viewerLink, renderQR,
+  };
 })();

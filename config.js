@@ -9,9 +9,8 @@ window.CONFIG = {
   // (Normalfall: Laptop-Seite läuft auf http://localhost:8765/).
   LOCAL_SERVER: "",
 
-  // Größte Kantenlänge des Fotos in Pixeln. Hoch genug wählen, denn die Hochkant-Version
-  // ist ein Ausschnitt aus der Mitte (bei 2560 px: 9:16 = ca. 810 x 1440 px, 3:4 = ca. 1080 x 1440 px).
-  MAX_SIZE: 2560,
+  // Maximale Foto-Kantenlänge in Pixeln. Die tatsächliche Kameraauflösung kann niedriger sein.
+  MAX_SIZE: 3840,
 
   // Countdown vor dem Foto in Sekunden (0 = sofort auslösen)
   COUNTDOWN: 3,

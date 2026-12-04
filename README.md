@@ -2,10 +2,10 @@
 
 Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besucher scannen ihn mit dem eigenen Handy und landen auf einer Seite mit **Vorschau, Filtern und Download-Button**.
 
-- **Alles wird am Laptop gesteuert.** Das Handy ist nur eine externe Kamera (Livebild, Auslösen und Kamerawechsel kommen vom Laptop). Ausgelöst wird mit der **Enter-Taste**.
-- **Für den Stand gebaut:** Ist das Handy (quer gehalten) verbunden, zeigt der Laptop nur noch dessen Livebild im Vollbild. Besucher laden ihr Foto **quer oder hochkant** (Mitte des Querbilds) herunter.
-- **Alles läuft lokal.** Nur das Abholen der Fotos geht über das Internet (GitHub-Pages-Seite + Cloudflare-Tunnel).
-- **Der Tunnel richtet sich selbst ein.** Ein Befehl startet alles, cloudflared wird bei Bedarf automatisch heruntergeladen. Klappt Cloudflare nicht (z. B. Limit oder gesperrte Verbindung), springt automatisch ein zweiter Weg über `ssh` (localhost.run) ein, ebenfalls ohne Konto.
+- **Alles wird am Laptop gesteuert.** Das Handy ist nur eine externe Kamera (Livebild, Auslösen und Kamerawechsel kommen vom Laptop). Ausgelöst wird mit der **Enter-Taste** oder dem Auslöseknopf im Admin-Fenster (wenn die Laptop-Seite geöffnet ist).
+- **Für den Stand gebaut:** Ist das Handy (quer gehalten) verbunden, zeigt der Laptop nur noch dessen Livebild im Vollbild. Transparente weiße Rahmen markieren die mittigen **3:4- und 9:16-Hochkant-Ausschnitte**. Besucher laden ihr Foto **quer oder hochkant** (Mitte des Querbilds) herunter.
+- **Alles läuft lokal.** Nur das Abholen der Fotos geht über das Internet (GitHub-Pages-Seite + Tunnel).
+- **ngrok ist der Standard-Tunnel.** ngrok muss installiert und mit einem eigenen Authtoken eingerichtet sein. Alternativ kann Cloudflare gewählt werden. Wenn der gewählte Tunnel nicht klappt, versucht der Server automatisch `ssh` (localhost.run).
 - Die Fotos liegen ausschließlich auf dem Laptop und sind nur mit dem Token im QR-Code abrufbar.
 
 ## Inhalt
@@ -30,7 +30,7 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
         ▼
    foto_server.py  (Python auf dem Laptop)  ── speichert photos/<Token>.jpg
         ▲                          │
-        │  https, nur im WLAN      │  Cloudflare-Tunnel (wird automatisch gestartet), nur GET /img/<Token>
+        │  https, nur im WLAN      │  Tunnel (Cloudflare oder ngrok), nur GET /img/<Token>
    Handy = externe Kamera          ▼
    sendet Livebild,        Besucher scannt QR ─► foto.html#s=<Tunnel>&t=<Token>  (GitHub Pages)
    löst auf Befehl aus                              └─► Vorschau, Filter, Download
@@ -38,11 +38,11 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
 
 **Laptop-Seite ohne Bedienelemente:** Der Bildschirm ist in zwei Hälften geteilt: auf der einen das **Livebild** (Handy oder Laptop-Kamera), auf der anderen der **QR-Code zum letzten Foto**. Es gibt keine Knöpfe, Menüs oder Einstellungen. Ausgelöst wird nur mit **Enter**.
 
-**Handy hat Vorrang:** Solange kein Handy verbunden ist, benutzt die Laptop-Seite die Laptop-Kamera und verwendet das Livebild der Laptop-Kamera. Sobald ein Handy gekoppelt ist (auch nachträglich), ersetzt das Livebild des Handys ersetzt die Laptop-Kamera. Schließt du die Handy-Seite, schaltet die Laptop-Seite nach ca. 4 Sekunden von selbst wieder auf die Laptop-Kamera.
+**Kameraquelle im Admin-Fenster wählen:** „Automatik“ bevorzugt ein verbundenes WLAN-Handy und nutzt sonst die Laptop-Kamera. Du kannst auch direkt das WLAN-Handy oder eine Laptop-/USB-Kamera auswählen. Die Laptop-Seite muss geöffnet sein und Kamerazugriff haben, damit die Kameraliste im Admin-Fenster erscheint.
 
 | Datei | Aufgabe |
 |---|---|
-| `foto_server.py` | Der Server. Liefert die Seiten aus, nimmt Livebild und Fotos entgegen, gibt Fotos nur per Token heraus, löscht sie nach Ablauf, erzeugt das Zertifikat für das Handy, lädt cloudflared herunter und hält den Tunnel am Laufen. |
+| `foto_server.py` | Der Server. Liefert die Seiten aus, nimmt Livebild und Fotos entgegen, gibt Fotos nur per Token heraus, löscht sie nach Ablauf, erzeugt das Zertifikat für das Handy und hält den Tunnel am Laufen. |
 | `laptop.html` | Steuerzentrale auf dem Laptop. |
 | `handy.html` | Externe Kamera auf dem Handy. Zeigt nur das Kamerabild, keine Bedienelemente. |
 | `foto.html` | Seite für Besucher nach dem Scannen (läuft auf GitHub Pages): Vorschau, 9 Filter, Herunterladen, Teilen. |
@@ -82,22 +82,23 @@ python --version
 | Schritt | Was der Server tut |
 |---|---|
 | **cloudflared** | Findet er das Programm nicht (weder im PATH noch in `bin/`), lädt er es von der offiziellen GitHub-Release-Seite von Cloudflare herunter (ca. 40 MB, passend zu Windows/macOS/Linux und deiner Prozessorart) und legt es in `bin/` ab. |
-| **Tunnel** | Startet einen kostenlosen Cloudflare-Quick-Tunnel (kein Account nötig) und wartet, bis die Adresse bereit ist. Bricht der Tunnel ab, wird er automatisch neu gestartet. Ohne Internet wird die Wartezeit schrittweise länger (bis 60 s) und der Grund angezeigt. |
+| **Tunnel** | Startet ngrok (Installation und Konto-Authtoken erforderlich). Alternativ: `python run.py --tunnel-provider cloudflare` für einen Cloudflare-Quick-Tunnel ohne Konto. Bricht der Tunnel ab, wird er automatisch neu gestartet. |
 | **Zertifikat** | Browser erlauben die Handy-Kamera nur über https. Der Server installiert dafür einmalig das Python-Paket `cryptography` und stellt ein eigenes Zertifikat für die WLAN-Adresse des Laptops aus (`certs/`, gültig 1 Jahr, wird bei neuer WLAN-Adresse neu erzeugt). |
 | **Schlüssel** | Erzeugt einen zufälligen Kopplungsschlüssel (`.pairkey`). |
 | **Browser** | Öffnet die Laptop-Seite. |
 
-**Alles Fehlende wird automatisch installiert** (einmalig, Internet nötig):
+**Komponenten beim ersten Start** (soweit möglich automatisch, Internet nötig):
 
 | Was | Wofür | Wie |
 |---|---|---|
 | `cryptography` | https-Zertifikat für das Handy | per pip |
 | `segno` | QR-Code im Admin-Fenster | per pip |
 | `pillow` | Foto-Vorschau im Admin-Fenster | per pip |
-| `cloudflared` | Tunnel für die Foto-Abholung | Download von GitHub nach `bin/` |
+| `ngrok` | Standard-Tunnel für die Foto-Abholung | Vor dem Start manuell installieren und mit einem ngrok-Konto-Authtoken einrichten; wird nicht automatisch heruntergeladen. Unter Windows wird auch eine WinGet-Installation erkannt, selbst wenn deren Ordner nicht im `PATH` steht. |
+| `cloudflared` | Optionaler Tunnel-Anbieter | Wird bei Auswahl automatisch von GitHub nach `bin/` heruntergeladen. |
 | `tkinter` | Admin-Fenster | Windows/macOS-Python von python.org bringen es mit. Bei Linux (`apt`/`dnf`) und Homebrew wird es nachinstalliert, wenn dafür Rechte vorhanden sind (root oder `sudo` ohne Passwort). Sonst Hinweis im Terminal. |
 
-Fehlt pip selbst, wird es über `ensurepip` nachgeholt. Schlägt eine Installation fehl, steht im Terminal, was manuell zu tun ist; der Server läuft trotzdem (ohne diese Funktion). Mit `--no-install` wird nichts automatisch heruntergeladen oder installiert.
+Fehlt pip selbst, wird es über `ensurepip` nachgeholt. Schlägt eine Installation fehl, steht im Terminal, was manuell zu tun ist; der Server läuft trotzdem (ohne diese Funktion). Mit `--no-install` wird nichts automatisch heruntergeladen oder installiert. ngrok wird unabhängig davon nie automatisch installiert.
 
 ### Windows-Firewall (nur beim ersten Start)
 
@@ -119,11 +120,11 @@ Ausgabe, z. B.:
 
 ```
 Foto-Server läuft (Fotos werden nach 10 Minuten gelöscht)
-Starte Cloudflare-Tunnel …
+Starte Tunnel …
 
 Laptop-Seite:  http://localhost:8765/
 Handy-Seite:   https://192.168.1.23:8766/handy.html#k3Jd8sLq0xw   (QR dafür steht auf der Laptop-Seite)
-Abhol-Adresse (nur per Token): https://xyz-abc.trycloudflare.com
+Abhol-Adresse (nur per Token): https://xyz-abc.ngrok-free.app
 ```
 
 Es öffnen sich von selbst zwei Fenster:
@@ -175,19 +176,30 @@ Tipp für den Stand: **F** drücken, ab jetzt nur noch **Enter**.
 2. Den QR-Code im **Admin-Fenster** („Handy koppeln“) mit dem Handy scannen.
 3. **Beim ersten Mal** zeigt das Handy eine Zertifikatswarnung („Verbindung nicht privat“ / „Nicht sicher“), weil der Laptop sein Zertifikat selbst ausstellt: Android/Chrome „Erweitert → Weiter zu … (unsicher)“, iPhone/Safari „Details einblenden → Diese Website besuchen“. Das ist nur für das eigene Handy nötig und wird später nicht mehr gefragt. Danach noch die Kamera erlauben.
 4. Das Handy zeigt das Kamerabild vollflächig und oben „Mit Laptop verbunden ✓“. Der Bildschirm bleibt an.
-5. Im Admin-Fenster steht „Handy verbunden ✓“, auf der Laptop-Seite pausiert die Laptop-Kamera und das Livebild des Handys ist zu sehen.
-6. Ab jetzt alles am Laptop: **Enter** = Foto. Das Foto kommt in hoher Auflösung (`MAX_SIZE`, Standard 2560 px) vom Handy und erscheint mit QR-Code am Laptop.
+5. Im Admin-Fenster unter **Kamera verwenden** „Handy über WLAN“ oder „Automatik“ wählen. Bei Automatik wechselt die Vorschau zum verbundenen Handy; eine explizite Laptop-/USB-Auswahl bleibt dagegen aktiv.
+6. Ab jetzt alles am Laptop: **Enter** = Foto. Das Foto kommt in hoher Auflösung (`MAX_SIZE`, Standard 3840 px) vom Handy und erscheint mit QR-Code am Laptop.
 
-Zurück zur Laptop-Kamera: Handy-Seite schließen (oder Handy sperren). Nach ca. 4 Sekunden schaltet die Laptop-Seite um.
+Zurück zur Laptop-Kamera: Im Admin-Fenster unter **Kamera verwenden** die gewünschte Laptop-Kamera auswählen. „Automatik“ wechselt nach dem Trennen des Handys ebenfalls zurück.
 
 Die Kopplung bleibt auch nach Neustart des Servers gültig (der Schlüssel steht in `.pairkey`), solange sich die WLAN-Adresse des Laptops nicht ändert.
+
+### Android-Handy per USB als Kamera verwenden
+
+Unterstützte Android-Geräte können sich als USB-Webcam am Laptop anmelden. Das Handy muss dafür einen Webcam-/UVC-Modus anbieten (z. B. unterstützte Geräte ab Android 14 QPR1); die Verfügbarkeit hängt vom Hersteller ab.
+
+1. Handy mit einem **Daten-USB-Kabel** verbinden und entsperren.
+2. In der USB-Benachrichtigung des Handys **Webcam** als USB-Modus wählen.
+3. Im Admin-Fenster unter **Kamera verwenden** die Android-Kamera wählen. Erlaube den Kamerazugriff auf der Laptop-Seite, damit sie die angeschlossenen Geräte erkennen kann.
+4. **Enter** löst das Foto aus. Die Handy-Kopplung per QR und das WLAN-Livebild werden dafür nicht benötigt.
+
+Falls kein Webcam-Modus angeboten wird, unterstützt das Gerät diese Funktion nicht nativ. Eine Webcam-App mit passendem Windows-Client kann ebenfalls funktionieren, sofern sie dort eine Kamera bereitstellt. Dann weiterhin die Handy-Kopplung über WLAN verwenden. Die USB-Kamera muss von Windows und dem Browser als Kamera erkannt werden; deren maximale Ausgabeauflösung hängt vom Handy ab.
 
 ### Was der Besucher sieht
 
 Nach dem Scannen öffnet sich `foto.html`:
 
 - Vorschau des Fotos
-- **Format:** **Quer** (Original, 16:9), **Hochkant 3:4** oder **Hochkant 9:16**. Hochkant ist immer ein Ausschnitt aus der **Mitte des Querbilds** in voller Höhe (bei 2560 × 1440 px: 3:4 = 1080 × 1440, 9:16 = 810 × 1440). Die Vorschau zeigt genau den Ausschnitt, der heruntergeladen wird.
+- **Format:** **Quer** (Original, 16:9), **Hochkant 3:4** oder **Hochkant 9:16**. Hochkant ist immer ein Ausschnitt aus der **Mitte des Querbilds** in voller Höhe (bei 3840 × 2160 px: 3:4 = 1620 × 2160, 9:16 = 1215 × 2160). Die Vorschau zeigt genau den Ausschnitt, der heruntergeladen wird.
 - Filterleiste mit Mini-Vorschauen: Original, Schwarz-Weiß, Sepia, Vintage, Lebendig, Warm, Kühl, Dramatisch, Pastell
 - **⬇️ Herunterladen** speichert das Foto im gewählten Format mit dem gewählten Filter als JPG (z. B. `foto-quer.jpg`, `foto-hochkant-9x16-sepia.jpg`)
 - **📤 Teilen / Sichern** (nur auf Handys, die das können) öffnet das Teilen-Menü, dort „Bild sichern“ bzw. direkt in die Fotos-App
@@ -206,7 +218,7 @@ Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/
 |---|---|---|
 | `PAGES_URL` | `https://schnax3.github.io/web-cam-upload/` | Adresse der GitHub-Pages-Seite. Dorthin führt der QR-Code zum Abholen. Mit `/` am Ende. |
 | `LOCAL_SERVER` | leer | Adresse des Foto-Servers. Leer = derselbe Server, von dem die Seite kommt. Normalerweise nie ändern. |
-| `MAX_SIZE` | `2560` | Längste Kante des Fotos in Pixeln. Hoch lassen: Die Hochkant-Version ist ein Ausschnitt aus der Mitte und hat nur einen Teil der Breite. Größer = schärfer, aber größere Dateien (ca. 1 MB bei 2560). |
+| `MAX_SIZE` | `3840` | Maximale längste Kante des Fotos in Pixeln. Die Kamera muss diese Auflösung liefern; sonst bleibt das Foto bei ihrer nativen Auflösung. JPEG-Qualität ist auf 94 % erhöht. Größere Fotos benötigen mehr Speicher und Übertragungszeit. |
 | `COUNTDOWN` | `3` | Countdown in Sekunden (`0` = sofort). |
 | `VIEW_FIT` | `cover` | `cover` = Livebild füllt die Hälfte (Ränder werden abgeschnitten), `contain` = ganzes Bild mit Rändern. |
 | `TITLE` | `Foto-Aktion` | Titel oben auf der Laptop-Seite. |
@@ -222,12 +234,13 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 | `--phone-port 8767` | `8766` | Port für das Handy im WLAN (https). |
 | `--origin https://...` | `https://schnax3.github.io` | Adresse der Pages-Seite (nur Protokoll + Domain, ohne Pfad). Nur diese Seite darf Fotos im Browser abrufen. |
 | `--public-url https://...` | automatischer Tunnel | Eigene öffentliche https-Adresse (z. B. Tailscale Funnel) statt Cloudflare-Tunnel. |
+| `--tunnel-provider cloudflare` | `ngrok` | Cloudflare statt ngrok verwenden. ngrok ist der Standard und muss installiert sowie mit Authtoken eingerichtet sein. |
 | `--no-tunnel` | aus | Keinen Tunnel starten (zum Testen). |
 | `--tunnel-port 8767` | `8767` | Interner Port (nur `127.0.0.1`), auf den die Tunnel zeigen. Dort gilt **jede** Anfrage als „von außen“: nur Fotos per Token. |
 | `--no-lan` | aus | Kein Handy zulassen. Nur Laptop-Kamera. |
 | `--lan-ip 192.168.1.23` | automatisch | WLAN-Adresse des Laptops, falls die automatische Erkennung die falsche nimmt (VPN, mehrere Netzwerkkarten). |
 | `--key abc123` | zufällig | Eigener Kopplungsschlüssel (6–64 Zeichen: Buchstaben, Ziffern, `_`, `-`). |
-| `--no-install` | aus | Nichts automatisch herunterladen/installieren (cloudflared, cryptography, segno, pillow, tkinter). |
+| `--no-install` | aus | Nichts automatisch herunterladen/installieren (cloudflared, cryptography, segno, pillow, tkinter). ngrok muss immer separat installiert werden. |
 | `--no-browser` | aus | Laptop-Seite nicht automatisch im Browser öffnen. |
 | `--no-admin` | aus | Admin-Fenster nicht automatisch öffnen. |
 
@@ -250,7 +263,7 @@ Weitere Schutzmaßnahmen:
 - Der Schlüssel fürs Handy ist zufällig (ca. 72 Bit). Wer im selben WLAN die Handy-Adresse ohne Schlüssel aufruft, kann nichts senden.
 - Die Verbindung Handy ↔ Laptop ist per TLS verschlüsselt.
 - Der `Host`-Header muss `localhost` bzw. eine IP-Adresse sein (Schutz vor DNS-Rebinding), und ein Browser-`Origin` muss zur Seite passen (fremde Webseiten können im Browser des Laptops nichts auslösen).
-- Es werden nur JPEG-Dateien angenommen (Foto max. 12 MB, Livebild-Einzelbild max. 3 MB).
+- Es werden nur JPEG-Dateien angenommen (Foto max. 24 MB, Livebild-Einzelbild max. 3 MB).
 - Über den Tunnel ist **nichts außer den Fotos** erreichbar: Weder die Laptop-Seite noch das Livebild noch `foto_server.py` noch der Ordner `photos/`.
 - Das Livebild des Handys wird nie gespeichert, nur das jeweils letzte Einzelbild liegt kurz im Arbeitsspeicher.
 
@@ -265,8 +278,8 @@ Weitere Schutzmaßnahmen:
 
 | Dienst | Was er sieht |
 |---|---|
-| **GitHub** | Liefert `foto.html` (Code) über GitHub Pages und beim ersten Start die cloudflared-Programmdatei. Fotos laufen nie darüber. |
-| **Cloudflare (Tunnel)** | Leitet die Abrufe der Fotos durch. Technisch sieht Cloudflare den Datenverkehr, wie bei jedem Tunnel/Proxy. |
+| **GitHub** | Liefert `foto.html` (Code) über GitHub Pages und beim ersten Start gegebenenfalls die cloudflared-Programmdatei. Fotos laufen nie darüber. |
+| **Cloudflare oder ngrok (Tunnel)** | Leitet die Abrufe der Fotos durch. Der jeweilige Anbieter sieht den Datenverkehr, wie bei jedem Tunnel/Proxy. |
 | **PyPI** | Einmalig beim Installieren von `cryptography`, `segno` und `pillow`. |
 
 Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
@@ -288,10 +301,12 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 - Port belegt? Mit `--port 8770` starten und `http://localhost:8770/` öffnen.
 
 **„Tunnel startet …“ bleibt stehen**
-- Es gibt zwei Wege ohne Konto: zuerst **Cloudflare** (`cloudflared`), danach automatisch **`ssh`** über localhost.run. Funktioniert Cloudflare nicht (Meldungen „429“ oder „context deadline exceeded“), versucht der Server sofort den ssh-Weg. Dafür braucht Windows den OpenSSH-Client (Windows 10/11: Einstellungen → Apps → Optionale Features → „OpenSSH-Client“; meist schon vorhanden, Test: `ssh -V`).
+- Standardmäßig wird **ngrok** gestartet. Installiere ngrok und richte einen Authtoken ein: <https://ngrok.com/download> und `ngrok config add-authtoken <TOKEN>`. Den Token nicht in Projektdateien oder öffentlichen Chats speichern.
+- Ohne ngrok oder wenn ngrok nicht erreichbar ist, versucht der Server automatisch **`ssh`** über localhost.run. Dafür braucht Windows den OpenSSH-Client (Windows 10/11: Einstellungen → Apps → Optionale Features → „OpenSSH-Client“; meist schon vorhanden, Test: `ssh -V`).
+- Cloudflare als Alternative: `python run.py --tunnel-provider cloudflare`. Bei Cloudflare-Fehler „429“ wird 5 Minuten gewartet.
 - Bei Cloudflare-Fehler „429“ wartet der Server 5 Minuten. Nicht dauernd neu starten, jeder Start fragt erneut an.
 - Im Terminal steht der Grund. Meist keine Internetverbindung oder ein Netz, das Cloudflare-Tunnel blockiert (Firmen-/Schulnetz). Dann Handy-Hotspot für den Laptop nutzen. Der Server versucht es automatisch weiter.
-- Download von cloudflared nicht möglich? Manuell installieren (`winget install Cloudflare.cloudflared` bzw. `brew install cloudflared`) oder `--public-url` mit einem eigenen Tunnel angeben.
+- Cloudflare-Tunnel nicht möglich? Manuell installieren (`winget install Cloudflare.cloudflared` bzw. `brew install cloudflared`) oder `--public-url` mit einem eigenen Tunnel angeben.
 - Die Tunnel-Adresse ändert sich bei jedem Start und jedem automatischen Neustart des Tunnels. **Bereits angezeigte QR-Codes funktionieren danach nicht mehr.** Neue Fotos bekommen immer die aktuelle Adresse.
 
 **Handy lädt die Seite nicht**
@@ -309,14 +324,14 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 - Laptop im WLAN erreichbar? Bei geänderter WLAN-Adresse des Laptops den QR neu scannen. Handy-Bildschirm muss an sein und die Seite im Vordergrund.
 
 **Das Handy-Livebild ruckelt**
-- Das Livebild läuft mit bis zu 30 Bildern pro Sekunde bei 800 Pixeln (`FPS`, `LIVE_DIM`, `LIVE_Q` oben im Skript von `handy.html`). Wirkt es trotzdem ruckelig, ist meist das WLAN der Engpass: näher an den Router, 5-GHz-WLAN nutzen, `FPS` oder `LIVE_DIM` verkleinern. Das Foto selbst kommt unabhängig davon in voller Qualität.
+- Das Livebild läuft mit bis zu 15 Bildern pro Sekunde bei 640 Pixeln (`FPS`, `LIVE_DIM`, `LIVE_Q` oben im Skript von `handy.html`), um Verzögerungen auf schwächeren WLANs zu reduzieren. Das Foto selbst kommt unabhängig davon in voller Qualität.
 
 **Enter tut nichts**
 - Das Browserfenster der Laptop-Seite muss im Vordergrund sein (einmal ins Fenster klicken). Läuft schon ein Countdown oder wird gerade ein Foto angezeigt, schließt Enter zuerst die Anzeige.
 - Unter dem Livebild erscheint eine rote Meldung, wenn kein Handy antwortet („Das Handy hat kein Foto geschickt“). Dann ist die Handy-Seite zu oder das Handy im Ruhezustand.
 
 **Das Hochkant-Bild ist zu schmal/unscharf**
-- Hochkant ist ein Ausschnitt aus der Mitte. Personen beim Fotografieren in die Bildmitte stellen. Für mehr Schärfe `MAX_SIZE` in `config.js` erhöhen (z. B. 3200). Das Handy muss die Auflösung liefern (der Browser fragt 2560 × 1440 an).
+- Hochkant ist ein Ausschnitt aus der Mitte. Personen beim Fotografieren in die Bildmitte stellen. `MAX_SIZE` ist standardmäßig 3840 px; die Kamera muss die Auflösung liefern (der Browser fragt 3840 × 2160 an). Eine USB-Webcam kann je nach Handy auf eine geringere Auflösung begrenzt sein.
 
 **Das Handy zeigt „Bitte das Handy quer halten“**
 - Das Handy ist hochkant. Das Foto soll quer sein: Handy drehen und die Bildschirmdrehung aktivieren.
@@ -326,6 +341,7 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 
 **Laptop-Kamera zeigt schwarzes Bild oder Fehlermeldung**
 - Kamera-Zugriff im Browser erlauben (Schloss-Symbol in der Adresszeile). Wird die Kamera von einem anderen Programm benutzt (Teams, Zoom, OBS)? Dort beenden.
+- Kameras im Admin-Fenster fehlen? Laptop-Seite geöffnet lassen und Kamerazugriff erlauben; angeschlossene USB-Kameras danach erneut verbinden oder die Seite neu laden.
 
 **Foto-Seite meldet „Dieses Foto gibt es nicht mehr“**
 - Abgelaufen (Standard: 10 Minuten, `--ttl`) oder im Admin-Fenster gelöscht. Besucher sollten das Foto gleich nach dem Scannen speichern.
@@ -353,7 +369,7 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 
 ### Handy → Laptop
 
-Das Handy schickt bis zu 30-mal pro Sekunde ein verkleinertes Einzelbild (`POST /phone/frame`, 800 px). Das nächste Bild wird schon kodiert, während das vorige gesendet wird; ist das Netz langsam, werden Bilder übersprungen statt aufgestaut. Die Antwort enthält die offenen Befehle des Laptops (`shoot`). So braucht es keine dauerhafte Verbindung und keinen zusätzlichen Dienst. Der Server reicht die Einzelbilder als Motion-JPEG an den Laptop weiter (`GET /stream`). Bei `shoot` nimmt das Handy ein Foto in voller Auflösung (längste Kante `MAX_SIZE`) und sendet es per `POST /phone/photo`. Nach 4 Sekunden ohne Livebild gilt das Handy als getrennt.
+Das Handy schickt bis zu 15-mal pro Sekunde ein verkleinertes Einzelbild (`POST /phone/frame`, 640 px). Solange ein Bild übertragen wird, überspringt das Handy weitere Frames, statt sie in eine Warteschlange zu legen. So bleibt das Livebild bei langsamer Verbindung aktueller. Die Antwort enthält die offenen Befehle des Laptops (`shoot`). So braucht es keine dauerhafte Verbindung und keinen zusätzlichen Dienst. Der Server reicht die Einzelbilder als Motion-JPEG an den Laptop weiter (`GET /stream`). Bei `shoot` nimmt das Handy ein Foto in voller Auflösung (längste Kante `MAX_SIZE`) und sendet es per `POST /phone/photo`. Nach 4 Sekunden ohne Livebild gilt das Handy als getrennt.
 
 ### Der Link im QR-Code zum Abholen
 
@@ -372,8 +388,10 @@ Die Filter rechnen jeden Pixel selbst (Sepia, Graustufen, Sättigung, Kontrast, 
 | Anfrage | Wer darf | Zweck |
 |---|---|---|
 | `GET /info` | Laptop | Abhol-Adresse, Aufbewahrungszeit, Handy-Link. |
-| `GET /status` | Laptop | Handy verbunden?, Zähler und Token des letzten Handy-Fotos, Token des letzten Fotos überhaupt (`latest`), Tunnel bereit? Die Laptop-Seite fragt das jede Sekunde ab. |
+| `GET /status` | Laptop | Handy verbunden?, Zähler/Foto-Token, Tunnelstatus und ausgewählte Kameraquelle. Die Laptop-Seite fragt das jede Sekunde ab. |
 | `GET /stream` | Laptop | Livebild des Handys (Motion-JPEG). |
+| `POST /camera-devices` | Laptop | Vom Browser erkannte Laptop-/USB-Kameras an das Admin-Fenster melden. |
+| `POST /camera-selection` | Laptop | Kameraauswahl nach einem nicht verfügbaren Gerät auf Automatik zurücksetzen. |
 | `POST /cmd` | Laptop | Befehl `shoot` an das Handy. |
 | `POST /upload` | Laptop | Foto der Laptop-Kamera speichern. |
 | `POST /phone/frame` | Handy + Schlüssel | Livebild-Einzelbild senden, Befehle abholen. |

@@ -76,7 +76,7 @@
   async function startCam() {
     if (stream) stream.getTracks().forEach((t) => t.stop());
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: 2560 }, height: { ideal: 1440 } },
+      video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } },
       audio: false,
     });
     video.srcObject = stream;
@@ -113,7 +113,7 @@
   // ---------- Befehle vom Laptop ----------
   async function shoot() {
     flash();
-    const blob = await grab(CFG.MAX_SIZE, 0.88); // volle Qualität nur für das Foto
+    const blob = await grab(CFG.MAX_SIZE, 0.94); // volle Qualität nur für das Foto
     const r = await fetch("/phone/photo", {
       method: "POST",
       headers: { "X-Key": key, "Content-Type": "image/jpeg" },
@@ -132,10 +132,9 @@
   }
 
   // ---------- Livebild senden (bis 30 Bilder pro Sekunde); die Antwort enthält Befehle ----------
-  // Während ein Bild gesendet wird, wird das nächste schon kodiert (Pipeline); es ist immer nur
-  // ein Bild unterwegs, sodass die Reihenfolge stimmt. Ist das Netz langsam, werden Bilder
-  // übersprungen statt aufgestaut – das Livebild bleibt aktuell.
-  const FPS = 30, LIVE_DIM = 800, LIVE_Q = 0.6;
+  // Wenn ein Upload noch läuft, wird der Frame übersprungen. So sammeln sich bei langsamer
+  // Verbindung keine bereits veralteten Bilder an.
+  const FPS = 15, LIVE_DIM = 640, LIVE_Q = 0.5;
 
   function nextVideoFrame() {
     return new Promise((resolve) => {
@@ -172,10 +171,10 @@
         if (!video.videoWidth) continue;
         const now = performance.now();
         if (now - last < 1000 / FPS - 2) continue;
+        if (sending) continue;
         // Hinweis, solange das Handy hochkant gehalten wird (das Foto soll quer sein)
         $("rot").classList.toggle("hidden", video.videoWidth >= video.videoHeight);
-        const frame = await grab(LIVE_DIM, LIVE_Q); // kodieren, während das letzte Bild noch unterwegs ist
-        if (sending) await sending; // erst senden, wenn das vorige angekommen ist
+        const frame = await grab(LIVE_DIM, LIVE_Q);
         last = performance.now();
         sending = send(frame).catch(async () => {
           setConn(false);

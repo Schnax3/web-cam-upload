@@ -6,7 +6,8 @@ Startet in einem Programm
   - den Foto-Server (Laptop-Seite, Handy-Livebild, Foto-Abholung per Tunnel) und
   - das Admin-Fenster (Handy-QR, Status, Fotos löschen, Protokoll).
 
-Fehlende Pakete (cryptography, segno, pillow, cloudflared, ...) werden automatisch installiert.
+Fehlende Pakete (cryptography, segno, pillow, ...) und cloudflared werden bei Bedarf installiert.
+Der Standard-Tunnel ngrok muss separat installiert und mit einem Authtoken eingerichtet werden.
 Alle Optionen von foto_server.py gelten hier ebenso, z. B.:
     python run.py --ttl 30          Fotos erst nach 30 Minuten löschen
     python run.py --no-admin        ohne Admin-Fenster

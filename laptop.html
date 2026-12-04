@@ -27,6 +27,10 @@
   .spinner { width: 4rem; height: 4rem; border: 6px solid #2b3550; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .sysnote { position: absolute; left: 1rem; right: 1rem; bottom: .8rem; margin: 0; font-size: .85rem; color: var(--muted); }
+  #portraitFrame34, #portraitFrame916 { position: absolute; z-index: 2; display: none; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, .55); pointer-events: none; }
+  #portraitFrame34::after, #portraitFrame916::after { position: absolute; top: 5px; left: 5px; padding: 2px 5px; border-radius: 3px; background: rgba(0, 0, 0, .4); color: rgba(255, 255, 255, .8); font: 12px/1.2 sans-serif; }
+  #portraitFrame34::after { content: "3:4"; }
+  #portraitFrame916::after { content: "9:16"; }
 
   @media (max-aspect-ratio: 1/1) {
     #app { grid-template-columns: 1fr; grid-template-rows: minmax(0, 3fr) minmax(220px, 2fr); }
@@ -41,6 +45,8 @@
   <section id="live">
     <video id="video" class="mirror" autoplay playsinline muted></video>
     <img id="phoneStream" class="hidden" alt="">
+    <div id="portraitFrame34" aria-hidden="true"></div>
+    <div id="portraitFrame916" aria-hidden="true"></div>
     <div id="count" class="count"></div>
     <div id="flash" class="flash"></div>
     <span id="note" class="status err note hidden"></span>
@@ -87,6 +93,41 @@
 
   let busy = false;
   let phoneOn = false;
+  const portraitFrames = [
+    { element: $("portraitFrame34"), ratio: 3 / 4 },
+    { element: $("portraitFrame916"), ratio: 9 / 16 },
+  ];
+  function updatePortraitFrame() {
+    const source = phoneOn ? $("phoneStream") : $("video");
+    const sourceWidth = phoneOn ? source.naturalWidth : source.videoWidth;
+    const sourceHeight = phoneOn ? source.naturalHeight : source.videoHeight;
+    const bounds = $("live").getBoundingClientRect();
+    if (!sourceWidth || !sourceHeight || !bounds.width || !bounds.height) {
+      portraitFrames.forEach(({ element }) => { element.style.display = "none"; });
+      return;
+    }
+    const scale = fit === "contain"
+      ? Math.min(bounds.width / sourceWidth, bounds.height / sourceHeight)
+      : Math.max(bounds.width / sourceWidth, bounds.height / sourceHeight);
+    const renderedWidth = sourceWidth * scale;
+    const renderedHeight = sourceHeight * scale;
+    portraitFrames.forEach(({ element, ratio }) => {
+      const cropWidth = sourceWidth / sourceHeight > ratio ? sourceHeight * ratio : sourceWidth;
+      const cropHeight = sourceWidth / sourceHeight > ratio ? sourceHeight : sourceWidth / ratio;
+      element.style.left = ((bounds.width - renderedWidth) / 2 + (sourceWidth - cropWidth) * scale / 2) + "px";
+      element.style.top = ((bounds.height - renderedHeight) / 2 + (sourceHeight - cropHeight) * scale / 2) + "px";
+      element.style.width = (cropWidth * scale) + "px";
+      element.style.height = (cropHeight * scale) + "px";
+      element.style.display = "block";
+    });
+  }
+  $("video").addEventListener("loadedmetadata", updatePortraitFrame);
+  $("phoneStream").addEventListener("load", updatePortraitFrame);
+  window.addEventListener("resize", updatePortraitFrame);
+  let requestedCameraId = "";
+  let lastCameraSelection = null;
+  let lastReportedCameraList = "";
+  let lastCameraListReport = 0;
   let seqSeen = null;
   let photo = { state: "none" };          // none | uploading | ready | error
   let photoGen = 0;
@@ -158,13 +199,107 @@
     noteTimer = setTimeout(() => el.classList.add("hidden"), 6000);
   }
 
-  // ---------- Laptop-Kamera ----------
-  async function initCamera() {
+  // ---------- Laptop- und USB-Kameras ----------
+  async function refreshCameraDevices(requestPermission = false) {
+    let probeStream = null;
+    if (requestPermission && phoneOn && !WCU.currentCameraId()) {
+      try {
+        probeStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      } catch (e) {
+        note("Kamerazugriff nicht erteilt: " + e.message);
+      }
+    }
+    let devices;
     try {
-      await WCU.startCamera($("video"), "user");
-      $("note").classList.add("hidden");
+      devices = await WCU.cameraDevices();
+    } finally {
+      if (probeStream) probeStream.getTracks().forEach((track) => track.stop());
+    }
+    let replacedMissingCamera = false;
+    const cameraList = devices
+      .filter((device) => device.deviceId)
+      .map(({ deviceId, label }) => ({ deviceId, label }));
+    const signature = JSON.stringify(cameraList);
+    if (signature !== lastReportedCameraList || Date.now() - lastCameraListReport > 30000) {
+      await WCU.reportCameraDevices(cameraList);
+      lastReportedCameraList = signature;
+      lastCameraListReport = Date.now();
+    }
+    if (requestedCameraId && devices.length
+        && !devices.some((device) => device.deviceId === requestedCameraId)) {
+      requestedCameraId = "";
+      if (!phoneOn) {
+        await WCU.startCamera($("video"), "user");
+        replacedMissingCamera = true;
+      }
+    }
+    return replacedMissingCamera;
+  }
+
+  async function initCamera() {
+    let usedFallback = false;
+    let selectionResetFailed = false;
+    let cameraStartError = null;
+    try {
+      await WCU.startCamera($("video"), "user", requestedCameraId || undefined);
     } catch (e) {
-      note("Laptop-Kamera nicht nutzbar: " + e.message);
+      if (!requestedCameraId) {
+        cameraStartError = e;
+      } else {
+        try {
+          await WCU.resetCameraSelection();
+          requestedCameraId = "";
+        } catch (resetError) {
+          selectionResetFailed = true;
+        }
+        try {
+          await WCU.startCamera($("video"), "user");
+          usedFallback = true;
+        } catch (fallbackError) {
+          cameraStartError = fallbackError;
+        }
+      }
+    }
+    try {
+      usedFallback = await refreshCameraDevices() || usedFallback;
+    } catch (e) {
+      note("Kameraliste konnte nicht aktualisiert werden: " + e.message);
+      return;
+    }
+    if (cameraStartError) note("Laptop-Kamera nicht nutzbar: " + cameraStartError.message);
+    else if (selectionResetFailed) note("Ausgewählte Kamera nicht verfügbar; Admin-Auswahl konnte nicht zurückgesetzt werden.");
+    else if (usedFallback) note("Ausgewählte Kamera nicht verfügbar; Standardkamera wird verwendet.");
+    else $("note").classList.add("hidden");
+  }
+
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", () => {
+      refreshCameraDevices().catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+    });
+  }
+  setInterval(() => {
+    refreshCameraDevices().catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+  }, 10000);
+
+  function applyCameraSelection(selection, phoneConnected) {
+    const currentSelection = selection || "auto";
+    const firstUpdate = lastCameraSelection === null;
+    const selectionChanged = currentSelection !== lastCameraSelection;
+    const requestedDevice = currentSelection.indexOf("device:") === 0 ? currentSelection.slice(7) : "";
+    const deviceChanged = requestedDevice !== requestedCameraId;
+    const usePhone = phoneConnected && (currentSelection === "auto" || currentSelection === "wifi");
+    lastCameraSelection = currentSelection;
+
+    if (!usePhone && deviceChanged) requestedCameraId = requestedDevice;
+    if (usePhone) {
+      setPhone(true);
+      if (firstUpdate) {
+        refreshCameraDevices(true).catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+      }
+    } else if (phoneOn) {
+      setPhone(false);
+    } else if (deviceChanged || (firstUpdate && selectionChanged)) {
+      initCamera();
     }
   }
 
@@ -220,7 +355,7 @@
   document.addEventListener("mousemove", wake);
   wake();
 
-  // ---------- Handy hat Vorrang ----------
+  // ---------- Kameraquelle aus dem Admin-Fenster ----------
   function connectStream() {
     $("phoneStream").src = WCU.server() + "/stream?" + Date.now();
   }
@@ -266,7 +401,9 @@
         $("photoPreview").classList.add("hidden");
         setPhoto({ state: "none" });
       }
-      setPhone(s.phone);
+      applyCameraSelection(s.camera_selection, s.phone);
+      const commands = await WCU.laptopCommands();
+      if (commands.commands.includes("shoot")) shoot();
       if (s.tunnel) sys.classList.add("hidden");
       else { sys.textContent = "Tunnel startet …"; sys.classList.remove("hidden"); }
     } catch (e) {
@@ -278,7 +415,6 @@
   (async function start() {
     renderSide();
     await poll();
-    if (!phoneOn) initCamera();
     setInterval(poll, 1000);
   })();
 })();

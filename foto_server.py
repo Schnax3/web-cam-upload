@@ -9,7 +9,7 @@ Das Handy liefert ein Livebild und löst auf Befehl vom Laptop aus. Sobald ein H
 verbunden ist, hat es Vorrang vor der Laptop-Kamera.
 
 Beim Start erledigt das Skript automatisch:
-  - cloudflared herunterladen (falls nicht vorhanden) und den Tunnel starten
+  - den ausgewählten Tunnel starten (cloudflared wird bei Bedarf heruntergeladen)
     (bei Abbruch wird er neu gestartet)
   - ein Zertifikat für das Handy erzeugen (Browser erlauben die Handy-Kamera nur über https)
   - den Browser auf der Laptop-Seite öffnen
@@ -51,7 +51,8 @@ LOG_N = [0]
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-MAX_PHOTO = 12 * 1024 * 1024
+NGROK_URL_RE = re.compile(r"https://[a-z0-9-]+\.(?:ngrok-free\.app|ngrok\.app|ngrok\.io)")
+MAX_PHOTO = 24 * 1024 * 1024
 MAX_FRAME = 3 * 1024 * 1024
 PHONE_TIMEOUT = 4  # Sekunden ohne Livebild = Handy getrennt
 ALLOWED_CMDS = {"shoot"}
@@ -95,6 +96,10 @@ class State:
     frame = None
     frame_id = 0
     cmds = []
+    camera_devices = []
+    camera_selection = "auto"
+    laptop_commands = []
+    laptop_page_seen = 0.0
     seq = 0
     last_token = None    # letztes Foto vom Handy (zusammen mit seq)
     latest_token = None  # zuletzt gespeichertes Foto, egal von welcher Kamera
@@ -249,13 +254,22 @@ class Handler(BaseHTTPRequestHandler):
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
             with State.cond:
+                State.laptop_page_seen = time.time()
                 latest = State.latest_token
                 if latest and not (State.photos / f"{latest}.jpg").is_file():
                     latest = None  # inzwischen abgelaufen
                 return self.reply_json(200, {
                     "phone": phone_connected(), "seq": State.seq, "token": State.last_token,
                     "latest": latest, "tunnel": State.public_url is not None,
+                    "camera_selection": State.camera_selection,
                 })
+
+        if path == "/laptop-commands":
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            with State.cond:
+                commands, State.laptop_commands = State.laptop_commands, []
+            return self.reply_json(200, {"commands": commands})
 
         if path == "/stream":  # Livebild des Handys als Motion-JPEG
             if not self.local_only():
@@ -320,6 +334,57 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if path == "/camera-devices":
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            body = self.read_body(16384)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body)
+            except (ValueError, TypeError):
+                return self.reply_json(400, {"error": "ungültige Kameraliste"})
+            devices = payload.get("devices") if isinstance(payload, dict) else None
+            if not isinstance(devices, list) or len(devices) > 32:
+                return self.reply_json(400, {"error": "ungültige Kameraliste"})
+            clean_devices = []
+            seen = set()
+            for device in devices:
+                if not isinstance(device, dict):
+                    return self.reply_json(400, {"error": "ungültige Kamera"})
+                device_id = device.get("deviceId")
+                label = device.get("label", "")
+                if (not isinstance(device_id, str) or not device_id or len(device_id) > 512
+                        or not isinstance(label, str) or len(label) > 160):
+                    return self.reply_json(400, {"error": "ungültige Kamera"})
+                if device_id not in seen:
+                    clean_devices.append({"deviceId": device_id, "label": label})
+                    seen.add(device_id)
+            with State.cond:
+                State.camera_devices = clean_devices
+                if (State.camera_selection.startswith("device:")
+                        and State.camera_selection[7:] not in seen):
+                    State.camera_selection = "auto"
+                    say("Ausgewählte Kamera nicht mehr verfügbar; Automatik wird verwendet.")
+            return self.reply_json(200, {"ok": True})
+
+        if path == "/camera-selection":
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            body = self.read_body(1024)
+            if body is None:
+                return
+            try:
+                selection = json.loads(body).get("selection")
+            except (ValueError, AttributeError):
+                selection = None
+            if selection != "auto":
+                return self.reply_json(400, {"error": "ungültige Kameraauswahl"})
+            with State.cond:
+                State.camera_selection = "auto"
+            say("Kameraquelle auf Automatik zurückgesetzt.")
+            return self.reply_json(200, {"ok": True})
 
         if path == "/upload":  # Foto der Laptop-Kamera
             if not self.local_only():
@@ -580,6 +645,25 @@ def find_cloudflared():
     return str(local) if local.is_file() else None
 
 
+def find_ngrok():
+    exe = shutil.which("ngrok")
+    if exe:
+        return exe
+    filename = "ngrok.exe" if platform.system() == "Windows" else "ngrok"
+    local = ROOT / "bin" / filename
+    if local.is_file():
+        return str(local)
+    if platform.system() == "Windows":
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            packages = Path(local_app_data) / "Microsoft" / "WinGet" / "Packages"
+            for package in packages.glob("Ngrok.Ngrok_*"):
+                candidate = package / "ngrok.exe"
+                if candidate.is_file():
+                    return str(candidate)
+    return None
+
+
 def install_cloudflared():
     """Lädt cloudflared von der offiziellen GitHub-Release-Seite nach ./bin. Gibt den Pfad oder None."""
     arch = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64",
@@ -642,7 +726,11 @@ def run_tunnel_process(kind, cmd):
         return False, [f"{kind} lässt sich nicht starten: {e}"]
     State.tunnel_proc = proc
     say(f"  Versuche Tunnel über {kind} …")
-    pattern = URL_RE if kind == "cloudflared" else SSH_URL_RE
+    pattern = {
+        "cloudflared": URL_RE,
+        "ngrok": NGROK_URL_RE,
+        "ssh": SSH_URL_RE,
+    }[kind]
     url = None
     timer = None
     got_url = []
@@ -692,13 +780,13 @@ def run_tunnel_process(kind, cmd):
     return bool(published), last_lines
 
 
-def tunnel_loop(exe, port):
-    """Hält einen Tunnel am Laufen: Cloudflare (cloudflared) und als Ausweichlösung ssh (localhost.run).
+def tunnel_loop(exe, port, provider="cloudflare"):
+    """Hält einen Tunnel am Laufen: Cloudflare oder ngrok und als Ausweichlösung ssh (localhost.run).
     Bei Abbruch wird neu gestartet (die Adresse ändert sich dann)."""
     ssh = shutil.which("ssh")
     providers = []
     if exe:
-        providers.append("cloudflared")
+        providers.append(provider)
     if ssh:
         providers.append("ssh")
     delay = 3
@@ -711,6 +799,9 @@ def tunnel_loop(exe, port):
                 return
             if kind == "cloudflared":
                 cmd = [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
+            elif kind == "ngrok":
+                cmd = [exe, "http", "--log", "stdout", "--log-format", "logfmt",
+                       f"http://127.0.0.1:{port}"]
             else:
                 cmd = [ssh, "-v", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
                        "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15", "-R", f"80:127.0.0.1:{port}",
@@ -764,8 +855,41 @@ def admin_snapshot():
             photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
                            "left": max(0, int(State.ttl - (now - st.st_mtime)))})
     photos.sort(key=lambda p: p["age"])
+    with State.cond:
+        camera_devices = list(State.camera_devices)
+        camera_selection = State.camera_selection
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
-            "ttl": State.ttl, "photos": photos, "log": list(LOG)}
+            "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
+            "camera_selection": camera_selection}
+
+
+def admin_select_camera(selection):
+    """Wählt Automatik, das WLAN-Handy oder eine im Laptop-Browser erkannte Kamera."""
+    with State.cond:
+        if not isinstance(selection, str):
+            raise ValueError("Ungültige Kameraauswahl.")
+        selected_device = next((device for device in State.camera_devices
+                                if selection == "device:" + device["deviceId"]), None)
+        if selection not in ("auto", "wifi") and selected_device is None:
+            raise ValueError("Kamera ist nicht verfügbar.")
+        State.camera_selection = selection
+        if selection == "auto":
+            label = "Automatik"
+        elif selection == "wifi":
+            label = "Handy über WLAN"
+        else:
+            label = selected_device["label"] or "Laptop-Kamera"
+    say(f"Kameraquelle gewählt: {label}")
+
+
+def admin_shoot():
+    """Fordert die geöffnete Laptop-Seite auf, ein Foto auszulösen."""
+    with State.cond:
+        if time.time() - State.laptop_page_seen > 5:
+            raise ValueError("Laptop-Seite ist nicht geöffnet oder nicht erreichbar.")
+        if "shoot" not in State.laptop_commands:
+            State.laptop_commands.append("shoot")
+    say("Admin: Auslösen angefordert")
 
 
 def admin_delete(tokens=None):
@@ -796,6 +920,7 @@ def run_admin_window(auto_install=True):
         import admin_gui
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
+            "select_camera": admin_select_camera, "shoot": admin_shoot,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except KeyboardInterrupt:
@@ -818,7 +943,9 @@ def main():
     ap.add_argument("--phone-port", type=int, default=8766, help="Port für das Handy im WLAN (https)")
     ap.add_argument("--ttl", type=float, default=10, help="Minuten, nach denen Fotos gelöscht werden (Standard 10)")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
-    ap.add_argument("--public-url", help="Eigene https-Adresse statt Cloudflare-Tunnel (z. B. Tailscale Funnel)")
+    ap.add_argument("--public-url", help="Eigene https-Adresse statt des automatischen Tunnels (z. B. Tailscale Funnel)")
+    ap.add_argument("--tunnel-provider", choices=("cloudflare", "ngrok"), default="ngrok",
+                    help="Tunnel-Anbieter (Standard: ngrok; benötigt Installation und Authtoken)")
     ap.add_argument("--no-tunnel", action="store_true", help="Keinen Tunnel starten")
     ap.add_argument("--no-lan", action="store_true", help="Kein Handy im WLAN zulassen")
     ap.add_argument("--lan-ip", help="IP-Adresse des Laptops im WLAN, falls die automatische Erkennung falsch liegt")
@@ -861,12 +988,21 @@ def main():
     if args.public_url:
         State.public_url = args.public_url.rstrip("/")
     elif not args.no_tunnel:
-        exe = find_cloudflared()
-        if not exe and not args.no_install:
+        if args.tunnel_provider == "ngrok":
+            exe = find_ngrok()
+            if not exe:
+                say("\n!! ngrok wurde nicht gefunden. Es wird auf ssh (localhost.run) zurückgegriffen, falls verfügbar.")
+                say("   Für ngrok: installieren, Authtoken einrichten und neu starten: https://ngrok.com/download\n")
+        else:
+            exe = find_cloudflared()
+        if args.tunnel_provider == "cloudflare" and not exe and not args.no_install:
             exe = install_cloudflared()
         if not exe and not shutil.which("ssh"):
-            say("\n!! Weder cloudflared noch ssh gefunden. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
-            say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
+            say("\n!! Kein Tunnelprogramm gefunden. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
+            if args.tunnel_provider == "ngrok":
+                say("   ngrok installieren und Authtoken einrichten: https://ngrok.com/download\n")
+            else:
+                say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
         else:
             # Tunnel zeigen auf einen eigenen Port, auf dem jede Anfrage als „von außen“ gilt (nur Fotos per Token)
             public = Server(("127.0.0.1", args.tunnel_port), Handler)
@@ -875,7 +1011,7 @@ def main():
             say("Starte Tunnel …")
             # Nicht warten: Laptop-Seite und Admin-Fenster öffnen sofort, der Tunnel baut sich im Hintergrund auf
             # (Status im Admin-Fenster; die Adresse erscheint dort und im Protokoll, sobald er steht).
-            threading.Thread(target=tunnel_loop, args=(exe, args.tunnel_port), daemon=True).start()
+            threading.Thread(target=tunnel_loop, args=(exe, args.tunnel_port, args.tunnel_provider), daemon=True).start()
 
     say()
     say(f"Laptop-Seite:  http://localhost:{args.port}/")

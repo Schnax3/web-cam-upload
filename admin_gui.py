@@ -6,6 +6,7 @@ und das Protokoll. Wird von foto_server.py im Hauptthread gestartet; Schließen 
 beendet (nach Rückfrage) den Server.
 """
 import datetime
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -113,6 +114,42 @@ def run(api, auto_close_ms=None):
     qr_link = tk.Label(p_qr, text="", bg=PANEL, fg=MUTED, wraplength=250, justify="left", font=("Consolas", 8))
     qr_link.pack(anchor="w", pady=(6, 0))
 
+    p_camera = panel(left, "Kamera verwenden")
+    p_camera.pack(fill="x", pady=(12, 0))
+    camera_var = tk.StringVar()
+    camera_combo = ttk.Combobox(p_camera, textvariable=camera_var, state="readonly")
+    camera_combo.pack(fill="x")
+    camera_hint = tk.Label(p_camera, text="Erlaube den Kamerazugriff auf der Laptop-Seite, um Kameras zu finden.",
+                           bg=PANEL, fg=MUTED, wraplength=250, justify="left", font=("Segoe UI", 9))
+    camera_hint.pack(anchor="w", pady=(6, 0))
+    camera_lookup = {}
+
+    last_shoot = {"at": 0.0}
+
+    def trigger_shoot(_event=None):
+        now = time.monotonic()
+        if now - last_shoot["at"] < 0.6:
+            return "break"
+        last_shoot["at"] = now
+        try:
+            api["shoot"]()
+        except ValueError as e:
+            messagebox.showerror("Auslösen", str(e), parent=root)
+        return "break"
+
+    button(p_camera, "📸  Auslösen (Enter)", trigger_shoot).pack(fill="x", pady=(8, 0))
+    root.bind("<Return>", trigger_shoot)
+
+    def select_camera(_event=None):
+        selection = camera_lookup.get(camera_var.get())
+        if selection:
+            try:
+                api["select_camera"](selection)
+            except ValueError as e:
+                messagebox.showerror("Kamera", str(e), parent=root)
+
+    camera_combo.bind("<<ComboboxSelected>>", select_camera)
+
     p_url = panel(left, "Abhol-Adresse")
     p_url.pack(fill="x", pady=(12, 0))
     url_lbl = tk.Label(p_url, text="noch keine", bg=PANEL, fg=TEXT, wraplength=250, justify="left", font=("Consolas", 9))
@@ -151,7 +188,7 @@ def run(api, auto_close_ms=None):
     preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED, width=34,
                        font=("Segoe UI", 9))
     preview.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
-    keep = {"img": None}
+    keep: dict[str, object | None] = {"img": None}
 
     paths = {}
 
@@ -161,7 +198,7 @@ def run(api, auto_close_ms=None):
         if not sel:
             preview.configure(image="", text="Foto auswählen für Vorschau")
             return
-        if PILImage is None:
+        if PILImage is None or ImageTk is None:
             preview.configure(image="", text="(Vorschau nur mit Pillow:\npip install pillow)")
             return
         try:
@@ -247,6 +284,27 @@ def run(api, auto_close_ms=None):
             chip("phone", "Handy verbunden ✓" if s["phone"] else "Handy: nicht verbunden", OK if s["phone"] else MUTED)
             url_lbl.configure(text=s["tunnel"] or "noch keine")
             ttl_lbl.configure(text=f"Fotos werden nach {round(s['ttl'] / 60)} Minuten automatisch gelöscht.")
+            camera_choices = [
+                ("auto", "Automatik (WLAN-Handy bevorzugen)"),
+                ("wifi", "Handy über WLAN"),
+            ]
+            for index, device in enumerate(s.get("camera_devices", []), 1):
+                label = device["label"].strip() or f"Kamera {index}"
+                display = f"Laptop: {label}"
+                if display in {text for _, text in camera_choices}:
+                    display += f" #{index}"
+                camera_choices.append(("device:" + device["deviceId"], display))
+            camera_lookup.clear()
+            camera_lookup.update({display: key for key, display in camera_choices})
+            camera_combo.configure(values=[display for _, display in camera_choices])
+            selected_camera = s.get("camera_selection", "auto")
+            camera_var.set(next((display for key, display in camera_choices if key == selected_camera),
+                                camera_choices[0][1]))
+            camera_hint.configure(
+                text=("Laptop-/USB-Kameras erscheinen hier. Für das WLAN-Handy den QR-Code scannen."
+                      if s.get("camera_devices") else
+                      "Erlaube den Kamerazugriff auf der Laptop-Seite, um angeschlossene Kameras zu finden.")
+            )
             if s["lan_url"] != qr_state["url"]:
                 qr_state["url"] = s["lan_url"]
                 draw_qr(s["lan_url"])
