@@ -84,6 +84,8 @@ class State:
     phone_port = 8766
     tls = False
     ttl = 10 * 60
+    visitor_size = 2560   # längste Seite der Abruf-Kopie (0 = keine Kopie, Original ausliefern)
+    visitor_quality = 85
     was_phone = False
     photos = ROOT / "photos"
     public_url = None
@@ -224,10 +226,32 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     @staticmethod
+    def make_visitor_copy(token, data):
+        """Kleinere WebP-Kopie für den Abruf über den Tunnel (das Original bleibt als JPEG auf dem Laptop)."""
+        if not State.visitor_size:
+            return
+        try:
+            import io
+            from PIL import Image
+            t0 = time.time()
+            img = Image.open(io.BytesIO(data))
+            img = img.convert("RGB")
+            img.thumbnail((State.visitor_size, State.visitor_size), Image.LANCZOS)  # nur verkleinern
+            buf = io.BytesIO()
+            img.save(buf, "WEBP", quality=State.visitor_quality, method=4)
+            out = buf.getvalue()
+            if len(out) < len(data):
+                (State.photos / f"{token}.webp").write_bytes(out)
+                say(f"  Abruf-Kopie: {len(out) // 1024} KB (Original {len(data) // 1024} KB, {time.time() - t0:.1f} s)")
+        except Exception as e:  # ohne Pillow oder bei Fehlern wird das Original geliefert
+            say(f"  (keine Abruf-Kopie: {e})")
+
+    @staticmethod
     def save_photo(data, src="laptop"):
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
+        Handler.make_visitor_copy(token, data)
         State.latest_token = token
         say(f"  Foto gespeichert ({'Handy' if src == 'phone' else 'Laptop-Kamera'})")
         return token
@@ -281,8 +305,15 @@ class Handler(BaseHTTPRequestHandler):
             token = m.group(1)
             if not TOKEN_RE.match(token):
                 return self.reply_json(404, {"error": "nicht gefunden"})
+            ctype = "image/jpeg"
             try:
-                data = (State.photos / f"{token}.jpg").read_bytes()
+                if not (State.photos / f"{token}.jpg").is_file():
+                    raise OSError  # Original weg = abgelaufen/gelöscht
+                try:
+                    data = (State.photos / f"{token}.webp").read_bytes()
+                    ctype = "image/webp"
+                except OSError:
+                    data = (State.photos / f"{token}.jpg").read_bytes()
             except OSError:
                 return self.reply_json(404, {"error": "nicht gefunden"})
             self.extra = {}
@@ -292,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             t0 = time.time()
-            self.reply(200, data, "image/jpeg")
+            self.reply(200, data, ctype)
             if self.kind() == "remote":  # Abrufe über den Tunnel im Protokoll (hilft bei langsamen Tunneln)
                 say(f"  Foto abgerufen: {len(data) // 1024} KB in {time.time() - t0:.1f} s")
             return
@@ -466,7 +497,7 @@ def cleanup_loop():
         now = time.time()
         if State.photos.is_dir():
             n = 0
-            for f in State.photos.glob("*.jpg"):
+            for f in list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp")):
                 try:
                     if now - f.stat().st_mtime > State.ttl:
                         f.unlink()
@@ -904,9 +935,9 @@ def admin_shoot():
 def admin_delete(tokens=None):
     """Fotos löschen: Liste von Tokens oder None für alle."""
     if tokens is None:
-        files = list(State.photos.glob("*.jpg")) if State.photos.is_dir() else []
+        files = (list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp"))) if State.photos.is_dir() else []
     else:
-        files = [State.photos / f"{t}.jpg" for t in tokens if TOKEN_RE.match(t)]
+        files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in ("jpg", "webp")]
     n = 0
     for f in files:
         try:
@@ -951,6 +982,8 @@ def main():
     ap.add_argument("--tunnel-port", type=int, default=8767, help="Interner Port nur für den Tunnel (nur Fotos per Token)")
     ap.add_argument("--phone-port", type=int, default=8766, help="Port für das Handy im WLAN (https)")
     ap.add_argument("--ttl", type=float, default=10, help="Minuten, nach denen Fotos gelöscht werden (Standard 10)")
+    ap.add_argument("--visitor-size", type=int, default=2560, help="Längste Seite der WebP-Kopie für Besucher in Pixeln (Standard 2560, 0 = Original-JPEG ausliefern)")
+    ap.add_argument("--visitor-quality", type=int, default=85, help="WebP-Qualität der Besucher-Kopie 1-100 (Standard 85)")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
     ap.add_argument("--public-url", help="Eigene https-Adresse statt des automatischen Tunnels (z. B. Tailscale Funnel)")
     ap.add_argument("--tunnel-provider", choices=("cloudflare", "ngrok"), default="ngrok",
@@ -967,6 +1000,10 @@ def main():
     State.http_port = args.port
     State.phone_port = args.phone_port
     State.ttl = int(args.ttl * 60)
+    State.visitor_size = max(0, args.visitor_size)
+    State.visitor_quality = min(100, max(1, args.visitor_quality))
+    if State.visitor_size and not ensure_package("PIL", "pillow", why="für die kleine Foto-Kopie zum Abruf", auto_install=not args.no_install):
+        say("   Ohne Pillow wird das Original-JPEG ausgeliefert (größer, langsamer).")
     State.pages_origin = args.origin.rstrip("/")
     State.photos.mkdir(exist_ok=True)
     State.key = load_key(args.key)

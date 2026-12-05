@@ -230,6 +230,8 @@ Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Ne
 | Option | Standard | Bedeutung |
 |---|---|---|
 | `--ttl 30` | `10` | **Minuten**, nach denen Fotos automatisch gelöscht werden (Bruchteile gehen auch). Besucher sehen auf der Foto-Seite die Restzeit. |
+| `--visitor-size 2560` | `2560` | Längste Seite der **WebP-Kopie**, die über den Tunnel zum Handy geht (ca. 3–5× kleiner als das JPEG, der Browser entpackt sie selbst). Das Original-JPEG bleibt auf dem Laptop. `0` = Original ausliefern. Braucht Pillow (wird automatisch installiert). |
+| `--visitor-quality 85` | `85` | WebP-Qualität der Besucher-Kopie (1–100). |
 | `--port 8766` | `8765` | Port der Laptop-Seite (nur lokal erreichbar). |
 | `--phone-port 8767` | `8766` | Port für das Handy im WLAN (https). |
 | `--origin https://...` | `https://schnax3.github.io` | Adresse der Pages-Seite (nur Protokoll + Domain, ohne Pfad). Nur diese Seite darf Fotos im Browser abrufen. |
@@ -304,6 +306,7 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 - Standardmäßig wird **ngrok** gestartet. Installiere ngrok und richte einen Authtoken ein: <https://ngrok.com/download> und `ngrok config add-authtoken <TOKEN>`. Den Token nicht in Projektdateien oder öffentlichen Chats speichern.
 - Ohne ngrok oder wenn ngrok nicht erreichbar ist, versucht der Server automatisch **`ssh`** über localhost.run. Dafür braucht Windows den OpenSSH-Client (Windows 10/11: Einstellungen → Apps → Optionale Features → „OpenSSH-Client“; meist schon vorhanden, Test: `ssh -V`).
 - Reihenfolge: **ngrok → cloudflared → ssh (localhost.run)**. Mit `--tunnel-provider cloudflare` kommt Cloudflare zuerst. Ein Anbieter, der abgelehnt wird (z. B. Cloudflare „429“ oder ngrok ohne Authtoken), wird 15 Minuten bzw. 1 Stunde übersprungen, der nächste wird sofort versucht. Nicht dauernd neu starten, jeder Start fragt erneut an.
+- **Besucher-Kopie:** Der Server legt zu jedem Foto eine kleine WebP-Datei an (`--visitor-size`, `--visitor-quality`). Auf der Foto-Seite kann man den Download als JPEG (klein, Standard) oder PNG (verlustfrei, große Datei) wählen; die Umwandlung passiert am Handy.
 - **Datenmenge:** Das kostenlose ngrok-Konto hat ca. 1 GB Datenverkehr pro Monat. Ein 4K-Foto hat 3–5 MB, das reicht für etwa 250 Abrufe. Bei vielen Besuchern `MAX_SIZE` in `config.js` auf 2560 oder 1920 senken.
 - Im Terminal steht der Grund. Meist keine Internetverbindung oder ein Netz, das Cloudflare-Tunnel blockiert (Firmen-/Schulnetz). Dann Handy-Hotspot für den Laptop nutzen. Der Server versucht es automatisch weiter.
 - Cloudflare-Tunnel nicht möglich? Manuell installieren (`winget install Cloudflare.cloudflared` bzw. `brew install cloudflared`) oder `--public-url` mit einem eigenen Tunnel angeben.

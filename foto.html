@@ -39,6 +39,7 @@
     <div id="filters" class="filters"></div>
     <div class="actions">
       <button id="logoBtn" class="secondary hidden"></button>
+      <button id="typeBtn" class="secondary"></button>
     </div>
     <div class="actions">
       <button id="saveBtn">⬇️ Herunterladen</button>
@@ -77,6 +78,7 @@
     });
   }
 
+  let fileType = "jpeg"; // Dateityp beim Herunterladen: "jpeg" (klein) oder "png" (verlustfrei, große Datei)
   let logoOn = true; // Besucher können das Logo ausschalten
   const logoFor = (w, h) => (w >= h ? logos.quer : logos.hochkant);
 
@@ -191,6 +193,11 @@
     [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
   }
 
+  function typeLabel() {
+    $("typeBtn").textContent = fileType === "png" ? "📄 Dateityp: PNG (groß)" : "📄 Dateityp: JPEG (klein)";
+  }
+  typeLabel();
+  $("typeBtn").addEventListener("click", () => { fileType = fileType === "png" ? "jpeg" : "png"; typeLabel(); });
   $("logoBtn").addEventListener("click", () => { logoOn = !logoOn; render(); });
 
   function buildFormatButtons() {
@@ -256,7 +263,7 @@
         hint.textContent = total > 0 ? "Foto wird geladen … " + Math.min(99, Math.round((got / total) * 100)) + " % (" + kb + " KB)" : "Foto wird geladen … " + kb + " KB";
       }
     }
-    return new Blob(parts, { type: "image/jpeg" });
+    return new Blob(parts, { type: res.headers.get("Content-Type") || "image/jpeg" }); // JPEG oder WebP, der Browser entpackt beides
   }
 
   async function load() {
@@ -300,7 +307,7 @@
 
   // ---------- Herunterladen / Teilen ----------
   function currentBlob() {
-    return new Promise((resolve) => main.toBlob(resolve, "image/jpeg", 0.92));
+    return new Promise((resolve) => fileType === "png" ? main.toBlob(resolve, "image/png") : main.toBlob(resolve, "image/jpeg", 0.92));
   }
   function slug(s) {
     return s.toLowerCase().replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -308,7 +315,7 @@
   function fileName() {
     const filter = curFilter === 0 ? "" : "-" + slug(FILTERS[curFilter].name);
     const noLogo = !logoOn && logoFor(main.width, main.height) ? "-ohne-logo" : "";
-    return "foto-" + FORMATS[curFormat].id + filter + noLogo + ".jpg";
+    return "foto-" + FORMATS[curFormat].id + filter + noLogo + (fileType === "png" ? ".png" : ".jpg");
   }
 
   $("saveBtn").addEventListener("click", async () => {
@@ -330,7 +337,7 @@
 
   $("shareBtn").addEventListener("click", async () => {
     const blob = await currentBlob();
-    const file = new File([blob], fileName(), { type: "image/jpeg" });
+    const file = new File([blob], fileName(), { type: blob.type || "image/jpeg" });
     try { await navigator.share({ files: [file] }); } catch (e) { /* abgebrochen */ }
   });
 
