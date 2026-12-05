@@ -303,8 +303,8 @@ Kamera, Livebild, Steuerung und Speicherung laufen komplett im lokalen Netz.
 **„Tunnel startet …“ bleibt stehen**
 - Standardmäßig wird **ngrok** gestartet. Installiere ngrok und richte einen Authtoken ein: <https://ngrok.com/download> und `ngrok config add-authtoken <TOKEN>`. Den Token nicht in Projektdateien oder öffentlichen Chats speichern.
 - Ohne ngrok oder wenn ngrok nicht erreichbar ist, versucht der Server automatisch **`ssh`** über localhost.run. Dafür braucht Windows den OpenSSH-Client (Windows 10/11: Einstellungen → Apps → Optionale Features → „OpenSSH-Client“; meist schon vorhanden, Test: `ssh -V`).
-- Cloudflare als Alternative: `python run.py --tunnel-provider cloudflare`. Bei Cloudflare-Fehler „429“ wird 5 Minuten gewartet.
-- Bei Cloudflare-Fehler „429“ wartet der Server 5 Minuten. Nicht dauernd neu starten, jeder Start fragt erneut an.
+- Reihenfolge: **ngrok → cloudflared → ssh (localhost.run)**. Mit `--tunnel-provider cloudflare` kommt Cloudflare zuerst. Ein Anbieter, der abgelehnt wird (z. B. Cloudflare „429“ oder ngrok ohne Authtoken), wird 15 Minuten bzw. 1 Stunde übersprungen, der nächste wird sofort versucht. Nicht dauernd neu starten, jeder Start fragt erneut an.
+- **Datenmenge:** Das kostenlose ngrok-Konto hat ca. 1 GB Datenverkehr pro Monat. Ein 4K-Foto hat 3–5 MB, das reicht für etwa 250 Abrufe. Bei vielen Besuchern `MAX_SIZE` in `config.js` auf 2560 oder 1920 senken.
 - Im Terminal steht der Grund. Meist keine Internetverbindung oder ein Netz, das Cloudflare-Tunnel blockiert (Firmen-/Schulnetz). Dann Handy-Hotspot für den Laptop nutzen. Der Server versucht es automatisch weiter.
 - Cloudflare-Tunnel nicht möglich? Manuell installieren (`winget install Cloudflare.cloudflared` bzw. `brew install cloudflared`) oder `--public-url` mit einem eigenen Tunnel angeben.
 - Die Tunnel-Adresse ändert sich bei jedem Start und jedem automatischen Neustart des Tunnels. **Bereits angezeigte QR-Codes funktionieren danach nicht mehr.** Neue Fotos bekommen immer die aktuelle Adresse.

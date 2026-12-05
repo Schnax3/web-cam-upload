@@ -51,7 +51,7 @@ LOG_N = [0]
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 KEY_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
-NGROK_URL_RE = re.compile(r"https://[a-z0-9-]+\.(?:ngrok-free\.app|ngrok\.app|ngrok\.io)")
+NGROK_URL_RE = re.compile(r"https://[a-z0-9.-]+\.ngrok(?:-free)?\.(?:app|dev|io|pizza)\b")
 MAX_PHOTO = 24 * 1024 * 1024
 MAX_FRAME = 3 * 1024 * 1024
 PHONE_TIMEOUT = 4  # Sekunden ohne Livebild = Handy getrennt
@@ -780,28 +780,28 @@ def run_tunnel_process(kind, cmd):
     return bool(published), last_lines
 
 
-def tunnel_loop(exe, port, provider="cloudflare"):
-    """Hält einen Tunnel am Laufen: Cloudflare oder ngrok und als Ausweichlösung ssh (localhost.run).
-    Bei Abbruch wird neu gestartet (die Adresse ändert sich dann)."""
+def tunnel_loop(exes, port, order):
+    """Hält einen Tunnel am Laufen. Reihenfolge der Anbieter laut `order` (z. B. ngrok, cloudflared), zuletzt ssh
+    (localhost.run). Ein Anbieter, der abgelehnt wurde (z. B. Cloudflare 429), wird eine Weile übersprungen.
+    Bei Abbruch wird neu gestartet (die Adresse ändert sich dann).
+    exes: {"ngrok": Pfad, "cloudflared": Pfad}"""
     ssh = shutil.which("ssh")
-    providers = []
-    if exe:
-        providers.append(provider)
+    providers = [k for k in order if exes.get(k)]
     if ssh:
         providers.append("ssh")
+    blocked = {}  # Anbieter -> Zeitpunkt, bis zu dem er übersprungen wird
     delay = 3
     while not State.stopping:
         State.public_url = None
         ran_ok = False
-        cf_lines = []
-        for kind in list(providers):
+        now = time.time()
+        for kind in [k for k in providers if blocked.get(k, 0) <= now]:
             if State.stopping:
                 return
             if kind == "cloudflared":
-                cmd = [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
+                cmd = [exes[kind], "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"]
             elif kind == "ngrok":
-                cmd = [exe, "http", "--log", "stdout", "--log-format", "logfmt",
-                       f"http://127.0.0.1:{port}"]
+                cmd = [exes[kind], "http", "--log", "stdout", "--log-format", "logfmt", f"http://127.0.0.1:{port}"]
             else:
                 cmd = [ssh, "-v", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30",
                        "-o", "ExitOnForwardFailure=yes", "-o", "ConnectTimeout=15", "-R", f"80:127.0.0.1:{port}",
@@ -817,25 +817,34 @@ def tunnel_loop(exe, port, provider="cloudflare"):
             say(f"!! Tunnel über {kind} konnte nicht aufgebaut werden. Letzte Meldungen:")
             for ln in lines or ["(keine Ausgabe)"]:
                 say("   " + ln[:200])
-            if kind == "cloudflared":
-                cf_lines += lines
+            text = " ".join(lines).lower()
+            pause = 60
+            if " 429" in text or "too many" in text:
+                # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
+                pause = 900
+                say(f"   Hinweis: {kind} hat zu viele Anfragen von diesem Anschluss abgelehnt (429). Dieser Weg wird 15 Minuten ausgesetzt.")
+            elif "authtoken" in text or "err_ngrok_4018" in text or "authentication failed" in text:
+                pause = 3600
+                say("   Hinweis: ngrok braucht ein Konto: ngrok config add-authtoken <TOKEN> (https://dashboard.ngrok.com). Wird 1 Stunde ausgesetzt.")
+            elif kind == "cloudflared" and "trycloudflare.com" in text and ("timeout" in text or "deadline" in text):
+                say("   Hinweis: cloudflared erreicht api.trycloudflare.com nicht (Netz/Firewall/VPN/Proxy).")
+            blocked[kind] = time.time() + pause
         if ran_ok:
             delay = 3
             say("!! Tunnel wurde beendet, neuer Versuch in 3 s …")
             time.sleep(3)
             continue
-        text = " ".join(cf_lines).lower()
-        delay = min(delay * 2, 60)  # ohne Internet nicht ständig neu versuchen
-        if " 429" in text or "too many" in text:
-            # Cloudflare begrenzt die Anfragen pro Anschluss; häufiges Nachfragen verlängert die Sperre nur
-            delay = 300
-            say("   Hinweis: Cloudflare hat zu viele Tunnel-Anfragen von diesem Anschluss abgelehnt (429). Es wird 5 Minuten")
-            say("   gewartet, bitte nichts neu starten (jeder Start fragt erneut an).")
-        elif "trycloudflare.com" in text and ("timeout" in text or "deadline" in text):
-            say("   Hinweis: cloudflared erreicht api.trycloudflare.com nicht (Netz/Firewall/VPN/Proxy).")
-        if exe and not ssh:
-            say("   Tipp: Mit OpenSSH (Windows 10/11: Einstellungen → Optionale Features → OpenSSH-Client) gibt es einen zweiten Tunnel-Weg ohne Cloudflare.")
-        say(f"!! Kein Tunnel möglich, neuer Versuch in {delay} s …")
+        if not ssh and not any(exes.values()):
+            return
+        # Wartezeit bis zum nächsten möglichen Versuch (kürzester Sperr-Ablauf), höchstens 2 Minuten
+        now = time.time()
+        waits = [blocked[k] - now for k in providers if blocked.get(k, 0) > now]
+        delay = min(max(delay * 2, 5), 60)
+        if waits and min(waits) > delay:
+            delay = min(min(waits), 120)
+        if not ssh:
+            say("   Tipp: Mit OpenSSH (Windows 10/11: Einstellungen → Optionale Features → OpenSSH-Client) gibt es einen zweiten Tunnel-Weg ohne Konto.")
+        say(f"!! Kein Tunnel möglich, neuer Versuch in {int(delay)} s …")
         for _ in range(int(delay * 2)):  # in kleinen Schritten warten, damit Beenden sofort klappt
             if State.stopping:
                 return
@@ -988,21 +997,17 @@ def main():
     if args.public_url:
         State.public_url = args.public_url.rstrip("/")
     elif not args.no_tunnel:
-        if args.tunnel_provider == "ngrok":
-            exe = find_ngrok()
-            if not exe:
-                say("\n!! ngrok wurde nicht gefunden. Es wird auf ssh (localhost.run) zurückgegriffen, falls verfügbar.")
-                say("   Für ngrok: installieren, Authtoken einrichten und neu starten: https://ngrok.com/download\n")
-        else:
-            exe = find_cloudflared()
-        if args.tunnel_provider == "cloudflare" and not exe and not args.no_install:
-            exe = install_cloudflared()
-        if not exe and not shutil.which("ssh"):
+        # Reihenfolge: gewählter Anbieter zuerst, dann der andere (falls vorhanden), zuletzt ssh (localhost.run)
+        exes = {"ngrok": find_ngrok(), "cloudflared": find_cloudflared()}
+        if not exes["cloudflared"] and not args.no_install:
+            exes["cloudflared"] = install_cloudflared()
+        order = ["ngrok", "cloudflared"] if args.tunnel_provider == "ngrok" else ["cloudflared", "ngrok"]
+        if args.tunnel_provider == "ngrok" and not exes["ngrok"]:
+            say("\n!! ngrok wurde nicht gefunden (installieren und Authtoken einrichten: https://ngrok.com/download).")
+            say("   Es werden Cloudflare und ssh (localhost.run) als Ersatz verwendet.\n")
+        if not any(exes.values()) and not shutil.which("ssh"):
             say("\n!! Kein Tunnelprogramm gefunden. Ohne Tunnel können Besucher ihr Foto nicht abholen.")
-            if args.tunnel_provider == "ngrok":
-                say("   ngrok installieren und Authtoken einrichten: https://ngrok.com/download\n")
-            else:
-                say("   Manuell: winget install Cloudflare.cloudflared  oder  --public-url https://... angeben\n")
+            say("   ngrok oder cloudflared installieren, den OpenSSH-Client aktivieren oder --public-url https://... angeben\n")
         else:
             # Tunnel zeigen auf einen eigenen Port, auf dem jede Anfrage als „von außen“ gilt (nur Fotos per Token)
             public = Server(("127.0.0.1", args.tunnel_port), Handler)
@@ -1011,7 +1016,7 @@ def main():
             say("Starte Tunnel …")
             # Nicht warten: Laptop-Seite und Admin-Fenster öffnen sofort, der Tunnel baut sich im Hintergrund auf
             # (Status im Admin-Fenster; die Adresse erscheint dort und im Protokoll, sobald er steht).
-            threading.Thread(target=tunnel_loop, args=(exe, args.tunnel_port, args.tunnel_provider), daemon=True).start()
+            threading.Thread(target=tunnel_loop, args=(exes, args.tunnel_port, order), daemon=True).start()
 
     say()
     say(f"Laptop-Seite:  http://localhost:{args.port}/")
