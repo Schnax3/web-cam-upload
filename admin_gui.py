@@ -93,6 +93,75 @@ def run(api, auto_close_ms=None):
     def chip(key, text, color=None):
         chips[key].configure(text=text, fg=color or MUTED)
 
+    camera_lookup = {}
+
+    def camera_choices(snapshot):
+        choices = [
+            ("auto", "Automatik (WLAN-Handy bevorzugen)"),
+            ("wifi", "Handy über WLAN"),
+        ]
+        for index, device in enumerate(snapshot.get("camera_devices", []), 1):
+            label = device["label"].strip() or f"Kamera {index}"
+            display = f"Laptop: {label}"
+            if display in {text for _, text in choices}:
+                display += f" #{index}"
+            choices.append(("device:" + device["deviceId"], display))
+        return choices
+
+    def open_settings():
+        try:
+            snapshot = api["snapshot"]()
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("Einstellungen", f"Kameraliste konnte nicht geladen werden: {e}", parent=root)
+            return
+
+        choices = camera_choices(snapshot)
+        lookup = {display: key for key, display in choices}
+        saved = snapshot.get("default_camera_selection", "auto")
+        if saved not in lookup.values():
+            unavailable = "Gespeicherte Kamera (derzeit nicht verfügbar)"
+            choices.append((saved, unavailable))
+            lookup[unavailable] = saved
+
+        dialog = tk.Toplevel(root)
+        dialog.title("Einstellungen")
+        dialog.transient(root)
+        dialog.configure(bg=BG)
+        dialog.resizable(False, False)
+        frame = tk.Frame(dialog, bg=PANEL, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+        tk.Label(frame, text="STANDARDKAMERA", bg=PANEL, fg=TEXT,
+                 font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 8))
+        tk.Label(frame, text="Diese Kamera wird bei jedem Start automatisch ausgewählt.",
+                 bg=PANEL, fg=MUTED, wraplength=360, justify="left",
+                 font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 10))
+        setting_var = tk.StringVar()
+        setting_combo = ttk.Combobox(frame, textvariable=setting_var, state="readonly",
+                                     values=[display for _, display in choices], width=48)
+        setting_combo.pack(fill="x")
+        setting_combo.set(next((display for key, display in choices if key == saved), choices[0][1]))
+
+        def save_settings():
+            selection = lookup.get(setting_var.get())
+            try:
+                if not selection:
+                    raise ValueError("Bitte eine gültige Kamera auswählen.")
+                api["set_default_camera"](selection)
+            except (OSError, ValueError) as e:
+                messagebox.showerror("Einstellungen", str(e), parent=dialog)
+                return
+            dialog.destroy()
+
+        actions = tk.Frame(frame, bg=PANEL)
+        actions.pack(fill="x", pady=(14, 0))
+        button(actions, "Speichern", save_settings).pack(side="right")
+        tk.Button(actions, text="Abbrechen", command=dialog.destroy, bg="#2b3550", fg=TEXT,
+                  activebackground="#2b3550", activeforeground=TEXT, relief="flat", bd=0,
+                  padx=14, pady=7, cursor="hand2", font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
+        dialog.grab_set()
+
+    button(head, "⚙ Einstellungen", open_settings, "#2b3550").pack(side="left", padx=(12, 0))
+
     body = tk.Frame(root, bg=BG)
     body.pack(fill="both", expand=True, padx=14, pady=12)
     body.columnconfigure(1, weight=1)
@@ -122,8 +191,6 @@ def run(api, auto_close_ms=None):
     camera_hint = tk.Label(p_camera, text="Erlaube den Kamerazugriff auf der Laptop-Seite, um Kameras zu finden.",
                            bg=PANEL, fg=MUTED, wraplength=250, justify="left", font=("Segoe UI", 9))
     camera_hint.pack(anchor="w", pady=(6, 0))
-    camera_lookup = {}
-
     last_shoot = {"at": 0.0}
 
     def trigger_shoot(_event=None):
@@ -284,22 +351,13 @@ def run(api, auto_close_ms=None):
             chip("phone", "Handy verbunden ✓" if s["phone"] else "Handy: nicht verbunden", OK if s["phone"] else MUTED)
             url_lbl.configure(text=s["tunnel"] or "noch keine")
             ttl_lbl.configure(text=f"Fotos werden nach {round(s['ttl'] / 60)} Minuten automatisch gelöscht.")
-            camera_choices = [
-                ("auto", "Automatik (WLAN-Handy bevorzugen)"),
-                ("wifi", "Handy über WLAN"),
-            ]
-            for index, device in enumerate(s.get("camera_devices", []), 1):
-                label = device["label"].strip() or f"Kamera {index}"
-                display = f"Laptop: {label}"
-                if display in {text for _, text in camera_choices}:
-                    display += f" #{index}"
-                camera_choices.append(("device:" + device["deviceId"], display))
+            choices = camera_choices(s)
             camera_lookup.clear()
-            camera_lookup.update({display: key for key, display in camera_choices})
-            camera_combo.configure(values=[display for _, display in camera_choices])
+            camera_lookup.update({display: key for key, display in choices})
+            camera_combo.configure(values=[display for _, display in choices])
             selected_camera = s.get("camera_selection", "auto")
-            camera_var.set(next((display for key, display in camera_choices if key == selected_camera),
-                                camera_choices[0][1]))
+            camera_var.set(next((display for key, display in choices if key == selected_camera),
+                                choices[0][1]))
             camera_hint.configure(
                 text=("Laptop-/USB-Kameras erscheinen hier. Für das WLAN-Handy den QR-Code scannen."
                       if s.get("camera_devices") else

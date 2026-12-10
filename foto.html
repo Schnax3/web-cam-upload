@@ -35,6 +35,7 @@
 
   <div id="stage" class="hidden">
     <canvas id="main"></canvas>
+    <p id="logoWarning" class="hint hidden" role="status">Logo konnte nicht vom Foto-Server geladen werden. Prüfe, dass beide SVG-Dateien im App-Ordner liegen und der Server läuft.</p>
     <div id="formats" class="formats"></div>
     <div id="filters" class="filters"></div>
     <div class="actions">
@@ -63,17 +64,32 @@
   ];
 
   // ---------- Logo-Overlay ----------
-  // SVG-Dateien liegen neben foto.html. Transparente Bereiche zeigen das Foto.
-  // Bei abweichendem Seitenverhältnis wird das Logo mittig zugeschnitten (cover).
-  const LOGO_FILES = { quer: "logo-quer.svg", hochkant: "logo-hochkant.svg" };
+  // SVG-Dateien werden vom Foto-Server über denselben Tunnel wie das Foto geladen.
+  const LOGO_FILES = { quer: "quer.svg", hochkant: "hochkant.svg" };
   const logos = { quer: null, hochkant: null };
-  function loadLogo(kind) {
-    return new Promise((resolve) => {
+  async function loadLogo(kind) {
+    let objectUrl;
+    try {
+      const response = await fetch(serverUrl.origin + "/logo/" + LOGO_FILES[kind], {
+        headers: { "ngrok-skip-browser-warning": "1" },
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      objectUrl = URL.createObjectURL(await response.blob());
       const img = new Image();
-      img.onload = () => { logos[kind] = img; resolve(); };
-      img.onerror = () => resolve();
-      img.src = LOGO_FILES[kind] + "?v=2";
-    });
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("ungültige SVG-Datei"));
+        img.src = objectUrl;
+      });
+      logos[kind] = img;
+      return true;
+    } catch (e) {
+      console.error("Logo konnte nicht geladen werden (" + kind + "):", e);
+      return false;
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    }
   }
 
   let fileType = "jpeg"; // Dateityp beim Herunterladen: "jpeg" (klein) oder "png" (verlustfrei, große Datei)
@@ -285,7 +301,8 @@
         ? "Das Laden dauert zu lange (Verbindung zum Foto-Server zu langsam). Bitte Seite neu laden."
         : "Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
     }
-    await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
+    const logosLoaded = await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
+    $("logoWarning").classList.toggle("hidden", logosLoaded.every(Boolean));
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {

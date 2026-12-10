@@ -46,6 +46,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
+CAMERA_SETTINGS_FILE = ROOT / ".camera-settings.json"
 LOG = collections.deque(maxlen=400)  # (Nr, Zeit, Text) für das Admin-Fenster
 LOG_N = [0]
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -100,6 +101,7 @@ class State:
     cmds = []
     camera_devices = []
     camera_selection = "auto"
+    default_camera_selection = "auto"
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
@@ -299,6 +301,15 @@ class Handler(BaseHTTPRequestHandler):
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
             return self.stream()
+
+        m = re.fullmatch(r"/logo/(quer|hochkant)\.svg", path)
+        if m:
+            logo_path = ROOT / f"logo-{m.group(1)}.svg"
+            try:
+                data = logo_path.read_bytes()
+            except OSError:
+                return self.reply_json(404, {"error": "Logo nicht gefunden"})
+            return self.reply(200, data, "image/svg+xml")
 
         m = re.fullmatch(r"/img/([^/]+)", path)
         if m:
@@ -898,9 +909,10 @@ def admin_snapshot():
     with State.cond:
         camera_devices = list(State.camera_devices)
         camera_selection = State.camera_selection
+        default_camera_selection = State.default_camera_selection
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
             "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
-            "camera_selection": camera_selection}
+            "camera_selection": camera_selection, "default_camera_selection": default_camera_selection}
 
 
 def admin_select_camera(selection):
@@ -920,6 +932,26 @@ def admin_select_camera(selection):
         else:
             label = selected_device["label"] or "Laptop-Kamera"
     say(f"Kameraquelle gewählt: {label}")
+
+
+def admin_set_default_camera(selection):
+    """Speichert die Standardkamera lokal und aktiviert sie sofort."""
+    with State.cond:
+        if not isinstance(selection, str):
+            raise ValueError("Ungültige Kameraauswahl.")
+        selected_device = next((device for device in State.camera_devices
+                                if selection == "device:" + device["deviceId"]), None)
+        if selection not in ("auto", "wifi") and selected_device is None:
+            raise ValueError("Kamera ist nicht verfügbar. Öffne zuerst die Laptop-Seite und erlaube den Kamerazugriff.")
+        settings_tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
+        try:
+            settings_tmp.write_text(json.dumps({"default_camera": selection}), encoding="utf-8")
+            os.replace(settings_tmp, CAMERA_SETTINGS_FILE)
+        except OSError as e:
+            raise ValueError(f"Standardeinstellung konnte nicht gespeichert werden: {e}") from e
+        State.default_camera_selection = selection
+        State.camera_selection = selection
+    say("Standardkamera gespeichert: " + selection)
 
 
 def admin_shoot():
@@ -960,7 +992,8 @@ def run_admin_window(auto_install=True):
         import admin_gui
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
-            "select_camera": admin_select_camera, "shoot": admin_shoot,
+            "select_camera": admin_select_camera, "set_default_camera": admin_set_default_camera,
+            "shoot": admin_shoot,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except KeyboardInterrupt:
@@ -1005,6 +1038,21 @@ def main():
     if State.visitor_size and not ensure_package("PIL", "pillow", why="für die kleine Foto-Kopie zum Abruf", auto_install=not args.no_install):
         say("   Ohne Pillow wird das Original-JPEG ausgeliefert (größer, langsamer).")
     State.pages_origin = args.origin.rstrip("/")
+    try:
+        saved_settings = json.loads(CAMERA_SETTINGS_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        saved_settings = {}
+    except (OSError, ValueError) as e:
+        say(f"!! Kameraeinstellungen konnten nicht gelesen werden: {e}")
+        saved_settings = {}
+    default_camera = saved_settings.get("default_camera", "auto") if isinstance(saved_settings, dict) else "auto"
+    if (not isinstance(default_camera, str)
+            or default_camera not in ("auto", "wifi")
+            and not (default_camera.startswith("device:") and 7 < len(default_camera) <= 519)):
+        say("!! Ungültige gespeicherte Standardkamera; Automatik wird verwendet.")
+        default_camera = "auto"
+    State.default_camera_selection = default_camera
+    State.camera_selection = default_camera
     State.photos.mkdir(exist_ok=True)
     State.key = load_key(args.key)
     State.lan_ip = None if args.no_lan else (args.lan_ip or detect_lan_ip())

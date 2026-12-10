@@ -3,6 +3,7 @@
 Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besucher scannen ihn mit dem eigenen Handy und landen auf einer Seite mit **Vorschau, Filtern und Download-Button**.
 
 - **Alles wird am Laptop gesteuert.** Das Handy ist nur eine externe Kamera (Livebild, Auslösen und Kamerawechsel kommen vom Laptop). Ausgelöst wird mit der **Enter-Taste** oder dem Auslöseknopf im Admin-Fenster (wenn die Laptop-Seite geöffnet ist).
+- **Standardkamera:** Im Admin-Fenster über **Einstellungen** eine Standardkamera festlegen. Sie wird sofort aktiviert und lokal gespeichert (`.camera-settings.json`), damit sie beim nächsten Start wieder ausgewählt wird.
 - **Für den Stand gebaut:** Ist das Handy (quer gehalten) verbunden, zeigt der Laptop nur noch dessen Livebild im Vollbild. Transparente weiße Rahmen markieren die mittigen **3:4- und 9:16-Hochkant-Ausschnitte**. Besucher laden ihr Foto **quer oder hochkant** (Mitte des Querbilds) herunter.
 - **Alles läuft lokal.** Nur das Abholen der Fotos geht über das Internet (GitHub-Pages-Seite + Tunnel).
 - **ngrok ist der Standard-Tunnel.** ngrok muss installiert und mit einem eigenen Authtoken eingerichtet sein. Alternativ kann Cloudflare gewählt werden. Wenn der gewählte Tunnel nicht klappt, versucht der Server automatisch `ssh` (localhost.run).
@@ -433,7 +434,7 @@ Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Han
 ## Anpassen
 
 - **Filter ändern oder ergänzen:** In `foto.html` die Liste `FILTERS` bearbeiten. Jeder Eintrag hat einen Namen und beliebige der Werte `gray`, `sepia` (0 bis 1), `sat`, `contrast`, `bright` (Faktoren, 1 = unverändert), `tint` (Faktoren für Rot, Grün, Blau) und `vignette` (0 bis 1). Änderungen an `foto.html` müssen nach GitHub gepusht werden.
-- **Logo über dem Foto:** Zwei SVG-Dateien mit transparentem Hintergrund neben `foto.html` verwenden: `logo-quer.svg` (Quer, am besten 16:9) und `logo-hochkant.svg` (Hochkant 3:4 und 9:16, am besten 9:16). Du kannst diese Vektordateien in Inkscape, Illustrator oder einem Texteditor bearbeiten. Die SVG liegt vollflächig über dem Foto; transparente Stellen zeigen das Foto. Sie liegt über dem Filter und ist in Vorschau und Download enthalten. Besucher können das Logo mit „Logo: an/aus“ abschalten. Die bisherigen PNG-Dateien waren vollständig transparente Platzhalter und enthielten kein Logo zum Umwandeln. Ersetze den SVG-Inhalt mit deinem Logo und pushe die Dateien zusammen mit `foto.html` nach GitHub (`git add foto.html logo-*.svg README.md`), weil `foto.html` auf GitHub Pages läuft. Dateinamen ändern: `LOGO_FILES` oben in `foto.html`.
+- **Logo über dem Foto:** `logo-quer.svg` (Quer) und `logo-hochkant.svg` (Hochkant) liegen lokal neben `run.py` und werden von der Fotoseite über den Foto-Tunnel abgerufen. Die Dateien stehen in `.gitignore` und müssen nicht nach GitHub hochgeladen werden. Bearbeite sie in Inkscape, Illustrator oder einem Texteditor; transparente Stellen zeigen das Foto. Das Logo ist in Vorschau und Download enthalten und lässt sich mit „Logo: an/aus“ abschalten. Beide Dateien müssen beim Start des Servers im App-Ordner vorhanden sein.
 - **Aussehen:** Farben stehen oben in `style.css` unter `:root`.
 - **Titel, Countdown, Foto-Größe:** `config.js`.
 - **Eigene Adresse der Seite (z. B. eigene Domain):** `PAGES_URL` in `config.js` und `--origin` beim Server setzen.
