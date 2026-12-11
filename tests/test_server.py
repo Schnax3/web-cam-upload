@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""
+Automatische Tests für den Foto-Server (nur Standardbibliothek + Pillow).
+
+Starten:   python tests/test_server.py        (oder: python -m unittest discover tests)
+
+Der Server wird als eigener Prozess mit frischem Datenordner gestartet (FOTO_DATA_DIR), ohne Tunnel, Admin-Fenster
+und Browser. Geprüft werden Upload, Abruf (WebP-Kopie), Rechte bei Anfragen "von außen", Ablauf nach der
+Aufbewahrungszeit, Löschen, Fernsteuerung und der Funk-Auslöser.
+"""
+import hmac
+import http.client
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KEY = "testkey123456"
+REMOTE_KEY = hmac.new(KEY.encode(), b"fernsteuerung", "sha256").hexdigest()[:24]
+TTL_MIN = 0.05  # 3 Sekunden
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def make_jpeg(w=1600, h=900):
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (w, h), (60, 120, 200))
+    ImageDraw.Draw(im).ellipse((w // 3, h // 4, 2 * w // 3, 3 * h // 4), fill=(230, 190, 150))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.port = free_port()
+        cls.logfile = open(os.path.join(cls.tmp.name, "server.log"), "w+b")
+        env = dict(os.environ, FOTO_DATA_DIR=cls.tmp.name, PYTHONUNBUFFERED="1")
+        cls.proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "run.py"), "--no-lan", "--no-browser", "--no-admin", "--no-install",
+             "--public-url", "https://test.invalid", "--port", str(cls.port), "--ttl", str(TTL_MIN), "--key", KEY],
+            cwd=str(ROOT), env=env, stdout=cls.logfile, stderr=subprocess.STDOUT)
+        for _ in range(100):
+            try:
+                if cls.get("/info")[0] == 200:
+                    return
+            except OSError:
+                pass
+            if cls.proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        cls.tearDownClass()
+        raise RuntimeError("Server startet nicht:\n" + cls.server_log())
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "proc", None) and cls.proc.poll() is None:
+            cls.proc.terminate()
+            try:
+                cls.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                cls.proc.kill()
+        if getattr(cls, "logfile", None):
+            cls.logfile.close()
+        cls.tmp.cleanup()
+
+    @classmethod
+    def server_log(cls):
+        try:
+            cls.logfile.flush()
+            cls.logfile.seek(0)
+            return cls.logfile.read().decode("utf-8", "replace")
+        except (OSError, ValueError):
+            return ""
+
+    # ---------- Helfer ----------
+    @classmethod
+    def request(cls, method, path, body=None, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", cls.port, timeout=10)
+        try:
+            c.request(method, path, body=body, headers=headers or {})
+            r = c.getresponse()
+            return r.status, dict((k.lower(), v) for k, v in r.getheaders()), r.read()
+        finally:
+            c.close()
+
+    @classmethod
+    def get(cls, path, headers=None):
+        return cls.request("GET", path, headers=headers)
+
+    def upload(self):
+        st, _, body = self.request("POST", "/upload", make_jpeg(), {"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 200, body)
+        return json.loads(body)["token"]
+
+    def remote_headers(self, key=REMOTE_KEY, **extra):
+        return dict({"X-Key": key}, **extra)
+
+    # ---------- Tests ----------
+    def test_upload_and_download(self):
+        token = self.upload()
+        st, h, data = self.get("/img/" + token)
+        self.assertEqual(st, 200)
+        self.assertIn(h["content-type"], ("image/webp", "image/jpeg"))
+        self.assertGreater(len(data), 1000)
+        self.assertIn("x-expires-in", h)
+        self.assertLessEqual(int(h["x-expires-in"]), int(TTL_MIN * 60))
+        if h["content-type"] == "image/webp":
+            from PIL import Image
+            self.assertEqual(Image.open(io.BytesIO(data)).format, "WEBP")
+
+    def test_upload_rejects_non_jpeg(self):
+        st, _, _ = self.request("POST", "/upload", b"kein jpeg", {"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 400)
+
+    def test_unknown_token_is_404(self):
+        self.assertEqual(self.get("/img/" + "A" * 22)[0], 404)
+        self.assertEqual(self.get("/img/../../etc/passwd")[0], 404)
+
+    def test_remote_requests_are_restricted(self):
+        token = self.upload()
+        fwd = {"X-Forwarded-For": "203.0.113.5"}  # so sieht eine Anfrage über den Tunnel aus
+        self.assertEqual(self.get("/img/" + token, fwd)[0], 200)            # Foto per Token: erlaubt
+        for path in ("/status", "/info", "/stream", "/laptop-commands", "/remote/state", "/laptop.html"):
+            self.assertIn(self.get(path, dict(fwd, **{"X-Key": REMOTE_KEY}))[0], (403, 404), path)
+        st, _, _ = self.request("POST", "/upload", make_jpeg(), dict(fwd, **{"Content-Type": "image/jpeg"}))
+        self.assertEqual(st, 403)
+        st, _, _ = self.request("POST", "/remote/delete", b'{"all": true}', dict(fwd, **self.remote_headers()))
+        self.assertEqual(st, 403)
+        self.assertEqual(self.get("/img/" + token)[0], 200)                  # nichts wurde gelöscht
+
+    def test_photo_expires(self):
+        token = self.upload()
+        self.assertEqual(self.get("/img/" + token)[0], 200)
+        deadline = time.time() + TTL_MIN * 60 + 15
+        while time.time() < deadline:
+            if self.get("/img/" + token)[0] == 404:
+                break
+            time.sleep(0.5)
+        else:
+            self.fail("Foto ist nach der Aufbewahrungszeit noch abrufbar")
+        files = list(Path(self.tmp.name, "photos").glob(token + ".*"))
+        self.assertEqual(files, [], "Dateien wurden nicht gelöscht")
+
+    def test_remote_control_needs_key(self):
+        self.assertEqual(self.get("/remote/state")[0], 403)
+        self.assertEqual(self.get("/remote/state", {"X-Key": "falsch"})[0], 403)
+        self.assertEqual(self.get("/remote/state", {"X-Key": KEY})[0], 403)  # Handy-Schlüssel genügt nicht
+        st, _, body = self.get("/remote/state", self.remote_headers())
+        self.assertEqual(st, 200)
+        self.assertIn("photos", json.loads(body))
+
+    def test_remote_delete(self):
+        a, b = self.upload(), self.upload()
+        st, _, body = self.request("POST", "/remote/delete", json.dumps({"tokens": [a]}).encode(),
+                                   self.remote_headers(**{"Content-Type": "application/json"}))
+        self.assertEqual(st, 200, body)
+        self.assertEqual(self.get("/img/" + a)[0], 404)
+        self.assertEqual(self.get("/img/" + b)[0], 200)
+        st, _, _ = self.request("POST", "/remote/delete", b'{"all": true}',
+                                self.remote_headers(**{"Content-Type": "application/json"}))
+        self.assertEqual(st, 200)
+        self.assertEqual(self.get("/img/" + b)[0], 404)
+        st, _, _ = self.request("POST", "/remote/delete", b'{"nichts": 1}',
+                                self.remote_headers(**{"Content-Type": "application/json"}))
+        self.assertEqual(st, 400)
+
+    def test_remote_photo_preview(self):
+        token = self.upload()
+        st, h, data = self.get("/remote/photo/" + token, self.remote_headers())
+        self.assertEqual(st, 200)
+        self.assertTrue(h["content-type"].startswith("image/"))
+        self.assertEqual(self.get("/remote/photo/" + token)[0], 403)
+
+    def test_remote_shoot_reaches_laptop_page(self):
+        hdr = self.remote_headers(**{"Content-Type": "application/json"})
+        # Laptop-Seite meldet sich über /status (so macht es laptop.html), dann wird der Befehl angenommen
+        self.assertEqual(self.get("/status")[0], 200)
+        st, _, body = self.request("POST", "/remote/shoot", b"{}", hdr)
+        self.assertEqual(st, 200, body)
+        st, _, body = self.get("/laptop-commands")
+        self.assertEqual(json.loads(body)["commands"], ["shoot"])
+        # ohne offene Laptop-Seite (> 5 s keine Meldung) gibt es eine klare Fehlermeldung
+        time.sleep(5.5)
+        st, _, body = self.request("POST", "/remote/shoot", b"{}", hdr)
+        self.assertEqual(st, 409, body)
+
+    def test_logo_caching(self):
+        for kind in ("quer", "hochkant"):
+            f = ROOT / f"logo-{kind}.svg"
+            created = not f.exists()
+            if created:
+                f.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 9"/>', encoding="utf-8")
+            try:
+                st, h, _ = self.get(f"/logo/{kind}.svg", {"X-Forwarded-For": "203.0.113.5"})
+                self.assertEqual(st, 200)
+                self.assertEqual(h["content-type"], "image/svg+xml")
+                self.assertIn("max-age", h.get("cache-control", ""))
+            finally:
+                if created:
+                    f.unlink()
+        # ohne Datei: 404 und kein Caching der Fehlermeldung
+        f = ROOT / "logo-quer.svg"
+        if not f.exists():
+            st, h, _ = self.get("/logo/quer.svg")
+            self.assertEqual(st, 404)
+            self.assertNotIn("max-age", h.get("cache-control", ""))
+
+    def test_photos_not_cached(self):
+        token = self.upload()
+        self.assertEqual(self.get("/img/" + token)[1]["cache-control"], "no-store")
+
+
+class SettingsTest(unittest.TestCase):
+    """Funk-Auslöser: Speichern, Prüfen, Entfernen (direkt gegen die Funktionen, mit eigenem Datenordner)."""
+
+    def test_trigger_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = (
+                "import json, sys\n"
+                "import foto_server as s\n"
+                "s.admin_set_trigger_key({'key': 'PageDown', 'keysym': 'Next', 'label': 'PageDown'})\n"
+                "saved = json.loads(s.CAMERA_SETTINGS_FILE.read_text(encoding='utf-8'))\n"
+                "assert saved['trigger_key']['key'] == 'PageDown', saved\n"
+                "for bad in ({'key': 'Enter', 'keysym': 'Return', 'label': 'Enter'}, {'key': 'x'}, 'x', {'key': '', 'keysym': 'a', 'label': 'a'}):\n"
+                "    try:\n"
+                "        s.admin_set_trigger_key(bad)\n"
+                "    except ValueError:\n"
+                "        continue\n"
+                "    raise SystemExit('ungültige Taste wurde akzeptiert: %r' % (bad,))\n"
+                "assert s.State.trigger_key['key'] == 'PageDown'\n"
+                "s.admin_set_trigger_key(None)\n"
+                "assert json.loads(s.CAMERA_SETTINGS_FILE.read_text(encoding='utf-8'))['trigger_key'] is None\n"
+                "print('ok')\n"
+            )
+            r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True,
+                               env=dict(os.environ, FOTO_DATA_DIR=tmp), timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("ok", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

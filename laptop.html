@@ -333,9 +333,12 @@
 
   // Tasten: Enter = Foto, F = Vollbild
   let lastEnter = 0;
+  let triggerKey = null; // Taste des Funk-Auslösers (kommt aus /status)
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Enter") {
+    // Funk-Auslöser: im Admin-Fenster angelernte Taste löst genau wie Enter aus
+    const isTrigger = triggerKey && (triggerKey.length === 1 ? e.key.toLowerCase() === triggerKey.toLowerCase() : e.key === triggerKey);
+    if (e.key === "Enter" || isTrigger) {
       e.preventDefault();
       if (e.repeat || Date.now() - lastEnter < 600) return;
       lastEnter = Date.now();
@@ -401,6 +404,7 @@
         $("photoPreview").classList.add("hidden");
         setPhoto({ state: "none" });
       }
+      triggerKey = s.trigger_key ? s.trigger_key.key : null;
       applyCameraSelection(s.camera_selection, s.phone);
       const commands = await WCU.laptopCommands();
       if (commands.commands.includes("shoot")) shoot();

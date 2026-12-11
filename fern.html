@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Fernsteuerung</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { padding: calc(env(safe-area-inset-top) + 1rem) 1rem calc(env(safe-area-inset-bottom) + 1.5rem); max-width: 34rem; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 .8rem; }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-bottom: .8rem; }
+  #shoot { width: 100%; font-size: 1.5rem; padding: 1em; }
+  #msg { min-height: 1.4em; margin: .4rem 0 1rem; color: var(--muted); font-size: .95rem; }
+  #msg.err { color: var(--err); }
+  #msg.ok { color: var(--ok); }
+  .head { display: flex; justify-content: space-between; align-items: center; margin: 1.2rem 0 .6rem; }
+  .head h2 { font-size: 1.1rem; margin: 0; }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; }
+  .card { background: var(--panel); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #0b0f1a; }
+  .card .meta { display: flex; justify-content: space-between; align-items: center; padding: .4rem .5rem; font-size: .8rem; color: var(--muted); gap: .3rem; }
+  .card button { padding: .35em .7em; font-size: .85rem; border-radius: 9px; background: #8a2f43; }
+  .empty { color: var(--muted); text-align: center; padding: 2rem 0; }
+  button.small { padding: .5em 1em; font-size: .9rem; border-radius: 10px; }
+</style>
+</head>
+<body>
+  <h1>📱 Fernsteuerung</h1>
+  <div class="row"><span id="conn" class="status">Verbinde …</span><span id="phone" class="status">Handy: –</span><span id="laptop" class="status">Laptop-Seite: –</span></div>
+
+  <button id="shoot">📸 Foto auslösen</button>
+  <div id="msg" role="status"></div>
+
+  <div class="head">
+    <h2 id="count">Fotos</h2>
+    <button id="delAll" class="small secondary">Alle löschen</button>
+  </div>
+  <div id="list" class="list"></div>
+  <p class="hint" style="color:var(--muted);font-size:.85rem;margin-top:1.2rem">Nur für das Standpersonal. Link nicht weitergeben. Fotos werden nach der eingestellten Zeit automatisch gelöscht.</p>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const key = location.hash.replace(/^#/, "").trim();
+  if (!key) {
+    $("conn").textContent = "Kein Schlüssel im Link. Bitte den QR-Code im Admin-Fenster scannen.";
+    $("conn").className = "status err";
+    $("shoot").disabled = true;
+    $("delAll").disabled = true;
+    return;
+  }
+
+  const H = { "X-Key": key };
+  function msg(text, kind) { $("msg").textContent = text || ""; $("msg").className = kind || ""; }
+
+  async function api(path, opts) {
+    const r = await fetch(path, Object.assign({ headers: H, cache: "no-store" }, opts));
+    let data = {};
+    try { data = await r.json(); } catch (e) { /* keine JSON-Antwort */ }
+    if (!r.ok) {
+      const err = new Error(r.status === 403 ? "Schlüssel falsch oder Link nicht mehr gültig." : (data.error || "Fehler " + r.status));
+      err.status = r.status;
+      throw err;
+    }
+    return data;
+  }
+
+  const thumbs = new Map(); // token -> object URL
+  const cards = new Map();  // token -> Element
+  let busy = false;
+
+  function fmt(sec) { sec = Math.max(0, sec); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
+
+  async function loadThumb(token, img) {
+    if (thumbs.has(token)) { img.src = thumbs.get(token); return; }
+    try {
+      const r = await fetch("/remote/photo/" + encodeURIComponent(token), { headers: H });
+      if (!r.ok) return;
+      const url = URL.createObjectURL(await r.blob());
+      thumbs.set(token, url);
+      img.src = url;
+    } catch (e) { /* Vorschau ist optional */ }
+  }
+
+  function setStatus(el, text, ok) { el.textContent = text; el.className = "status" + (ok === true ? " ok" : ok === false ? " err" : ""); }
+
+  async function refresh() {
+    let s;
+    try {
+      s = await api("/remote/state");
+    } catch (e) {
+      setStatus($("conn"), e.status === 403 ? e.message : "Keine Verbindung zum Laptop", false);
+      return;
+    }
+    setStatus($("conn"), "Verbunden ✓", true);
+    setStatus($("phone"), s.phone ? "Handy-Kamera ✓" : "Handy-Kamera: nein", s.phone ? true : null);
+    setStatus($("laptop"), s.laptop ? "Laptop-Seite ✓" : "Laptop-Seite nicht offen", s.laptop);
+    $("shoot").disabled = busy || !s.laptop;
+    $("count").textContent = s.photos.length + (s.photos.length === 1 ? " Foto" : " Fotos");
+    $("delAll").disabled = !s.photos.length;
+
+    const list = $("list");
+    const present = new Set(s.photos.map((p) => p.token));
+    for (const [t, el] of cards) {
+      if (!present.has(t)) { el.remove(); cards.delete(t); const u = thumbs.get(t); if (u) URL.revokeObjectURL(u); thumbs.delete(t); }
+    }
+    s.photos.forEach((p, i) => {
+      let el = cards.get(p.token);
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "card";
+        const img = document.createElement("img");
+        img.alt = "";
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const left = document.createElement("span");
+        left.className = "left";
+        const del = document.createElement("button");
+        del.textContent = "🗑";
+        del.addEventListener("click", () => deletePhotos({ tokens: [p.token] }, "Foto gelöscht."));
+        meta.append(left, del);
+        el.append(img, meta);
+        cards.set(p.token, el);
+        loadThumb(p.token, img);
+      }
+      el.querySelector(".left").textContent = "noch " + fmt(p.left);
+      if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null); // neueste zuerst
+    });
+    if (!s.photos.length && !list.querySelector(".empty")) {
+      const e = document.createElement("p");
+      e.className = "empty";
+      e.textContent = "Keine Fotos gespeichert.";
+      list.appendChild(e);
+    } else if (s.photos.length) {
+      const e = list.querySelector(".empty");
+      if (e) e.remove();
+    }
+  }
+
+  async function deletePhotos(body, okText) {
+    try {
+      const r = await api("/remote/delete", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify(body) });
+      msg(okText || (r.deleted + " gelöscht."), "ok");
+    } catch (e) { msg(e.message, "err"); }
+    refresh();
+  }
+
+  $("delAll").addEventListener("click", () => {
+    if (confirm("Wirklich alle gespeicherten Fotos löschen? Bereits gescannte QR-Codes funktionieren dann nicht mehr.")) deletePhotos({ all: true }, "Alle Fotos gelöscht.");
+  });
+
+  $("shoot").addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    $("shoot").disabled = true;
+    msg("Auslösen …");
+    try {
+      await api("/remote/shoot", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, H), body: "{}" });
+      msg("Ausgelöst: Countdown läuft am Laptop.", "ok");
+    } catch (e) { msg(e.message, "err"); }
+    setTimeout(() => { busy = false; refresh(); }, 4000); // Countdown + Foto abwarten, Doppeltippen verhindern
+  });
+
+  refresh();
+  setInterval(refresh, 2500);
+})();
+</script>
+</body>
+</html>

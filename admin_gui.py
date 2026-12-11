@@ -6,6 +6,7 @@ und das Protokoll. Wird von foto_server.py im Hauptthread gestartet; Schließen 
 beendet (nach Rückfrage) den Server.
 """
 import datetime
+import re
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -21,6 +22,29 @@ ERR = "#ff5470"
 
 class NoDisplay(Exception):
     """Es gibt keinen Bildschirm, auf dem ein Fenster geöffnet werden könnte."""
+
+
+# Tasten, die allein nichts bedeuten (Umschalter) und beim Anlernen ignoriert werden
+_MODIFIERS = {"Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R", "Meta_L", "Meta_R", "Super_L", "Super_R",
+              "Caps_Lock", "Num_Lock", "Scroll_Lock", "ISO_Level3_Shift", "Mode_switch", "Win_L", "Win_R"}
+# Tk-Tastenname -> Tastenname im Browser (KeyboardEvent.key), damit die Laptop-Seite dieselbe Taste erkennt
+_JS_KEYS = {"Prior": "PageUp", "Next": "PageDown", "Left": "ArrowLeft", "Right": "ArrowRight", "Up": "ArrowUp",
+            "Down": "ArrowDown", "Home": "Home", "End": "End", "Tab": "Tab", "BackSpace": "Backspace",
+            "Delete": "Delete", "Insert": "Insert", "space": " "}
+
+
+def js_key_for(event):
+    """(Browser-Tastenname, Anzeigename) für eine Tk-Tastenaktion oder None, wenn die Taste nicht verwendbar ist."""
+    ks = event.keysym
+    if ks in _JS_KEYS:
+        key = _JS_KEYS[ks]
+    elif re.fullmatch(r"F([1-9]|1[0-2])", ks):
+        key = ks
+    elif len(event.char) == 1 and event.char.isprintable() and not event.char.isspace():
+        key = event.char
+    else:
+        return None
+    return key, ("Leertaste" if key == " " else key)
 
 
 def fmt_left(sec):
@@ -52,7 +76,7 @@ def run(api, auto_close_ms=None):
             PILImage = ImageTk = None
 
     root.title("Admin – " + api.get("title", "Foto-Aktion"))
-    root.geometry("1080x740")
+    root.geometry("1080x800")
     root.minsize(860, 600)
     root.configure(bg=BG)
     # Fenster in den Vordergrund holen (sonst liegt es leicht hinter dem Browser)
@@ -162,6 +186,50 @@ def run(api, auto_close_ms=None):
 
     button(head, "⚙ Einstellungen", open_settings, "#2b3550").pack(side="left", padx=(12, 0))
 
+    def paint_qr(canvas, size, url):
+        canvas.delete("all")
+        if segno is None:
+            canvas.create_text(size // 2, size // 2, text="QR nicht möglich:\npip install segno", fill="#333", justify="center")
+            return
+        matrix = [list(row) for row in segno.make(url, error="m", micro=False).matrix]
+        n = len(matrix)
+        cell = size / (n + 4)
+        for r, row in enumerate(matrix):
+            for c, v in enumerate(row):
+                if v:
+                    x0, y0 = (c + 2) * cell, (r + 2) * cell
+                    canvas.create_rectangle(x0, y0, x0 + cell + 0.5, y0 + cell + 0.5, fill="#000000", width=0)
+
+    def open_remote():
+        try:
+            url = api["snapshot"]().get("remote_url")
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror("Fernsteuerung", str(e), parent=root)
+            return
+        dialog = tk.Toplevel(root)
+        dialog.title("Fernsteuerung")
+        dialog.transient(root)
+        dialog.configure(bg=BG)
+        dialog.resizable(False, False)
+        frame = tk.Frame(dialog, bg=PANEL, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+        tk.Label(frame, text="FERNSTEUERUNG", bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(0, 8))
+        if not url:
+            tk.Label(frame, text="Keine WLAN-Adresse gefunden. Server mit --lan-ip starten.", bg=PANEL, fg=ERR,
+                     wraplength=320, justify="left").pack(anchor="w")
+        else:
+            c = tk.Canvas(frame, width=280, height=280, bg="#ffffff", highlightthickness=0)
+            c.pack()
+            paint_qr(c, 280, url)
+            tk.Label(frame, text="Mit dem eigenen Handy (selbes WLAN) scannen. Dort kann man auslösen und Fotos löschen. "
+                     "Beim ersten Mal die Zertifikatswarnung bestätigen. Den Link nicht weitergeben.",
+                     bg=PANEL, fg=MUTED, wraplength=320, justify="left", font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+            tk.Label(frame, text=url, bg=PANEL, fg=MUTED, wraplength=320, justify="left",
+                     font=("Consolas", 8)).pack(anchor="w", pady=(6, 0))
+        button(frame, "Schließen", dialog.destroy, "#2b3550").pack(anchor="e", pady=(12, 0))
+
+    button(head, "📱 Fernsteuerung", open_remote, "#2b3550").pack(side="left", padx=(8, 0))
+
     body = tk.Frame(root, bg=BG)
     body.pack(fill="both", expand=True, padx=14, pady=12)
     body.columnconfigure(1, weight=1)
@@ -205,7 +273,75 @@ def run(api, auto_close_ms=None):
         return "break"
 
     button(p_camera, "📸  Auslösen (Enter)", trigger_shoot).pack(fill="x", pady=(8, 0))
-    root.bind("<Return>", trigger_shoot)
+
+    # Funk-Auslöser (z. B. Presenter/Fernauslöser, der eine Taste sendet): Taste anlernen, Enter bleibt
+    trig = {"info": None, "learning": False}
+    trig_lbl = tk.Label(p_camera, text="Funk-Auslöser: nicht angelernt", bg=PANEL, fg=MUTED, wraplength=250,
+                        justify="left", font=("Segoe UI", 9))
+    trig_row = tk.Frame(p_camera, bg=PANEL)
+
+    def show_trigger():
+        if trig["learning"]:
+            trig_lbl.configure(text="Drücke jetzt die Taste am Funk-Auslöser … (Esc = abbrechen)", fg=ACCENT)
+            learn_btn.configure(text="Warte auf Taste …")
+        else:
+            info = trig["info"]
+            trig_lbl.configure(text=f"Funk-Auslöser: Taste „{info['label']}“" if info else "Funk-Auslöser: nicht angelernt",
+                               fg=OK if info else MUTED)
+            learn_btn.configure(text="🎯  Funk-Auslöser anlernen" if not info else "🎯  Neu anlernen")
+        remove_btn.configure(state="normal" if trig["info"] and not trig["learning"] else "disabled")
+
+    def start_learning():
+        trig["learning"] = True
+        show_trigger()
+        root.focus_set()
+
+    def remove_trigger():
+        try:
+            api["set_trigger_key"](None)
+        except ValueError as e:
+            messagebox.showerror("Funk-Auslöser", str(e), parent=root)
+            return
+        trig["info"] = None
+        show_trigger()
+
+    learn_btn = button(trig_row, "🎯  Funk-Auslöser anlernen", start_learning, "#2b3550")
+    learn_btn.pack(side="left", fill="x", expand=True)
+    remove_btn = button(trig_row, "✕", remove_trigger, "#2b3550")
+    remove_btn.pack(side="left", padx=(6, 0))
+    remove_btn.configure(state="disabled")
+    trig_row.pack(fill="x", pady=(10, 0))
+    trig_lbl.pack(anchor="w", pady=(6, 0))
+
+    def on_key(event):
+        if event.keysym in _MODIFIERS:
+            return None
+        if trig["learning"]:
+            if event.keysym == "Escape":
+                trig["learning"] = False
+                show_trigger()
+                return "break"
+            found = js_key_for(event)
+            if not found:
+                trig_lbl.configure(text="Diese Taste kann nicht verwendet werden. Bitte eine andere Taste am Auslöser drücken (Esc = abbrechen).", fg=ERR)
+                return "break"
+            info = {"key": found[0], "keysym": event.keysym, "label": found[1]}
+            try:
+                api["set_trigger_key"](info)
+            except ValueError as e:
+                messagebox.showerror("Funk-Auslöser", str(e), parent=root)
+                return "break"
+            trig["info"], trig["learning"] = info, False
+            show_trigger()
+            return "break"
+        info = trig["info"]
+        if info and event.keysym.lower() == info["keysym"].lower():
+            return trigger_shoot()
+        return None
+
+    root.bind("<Key>", on_key)
+    root.bind("<Return>", lambda e: (trig_lbl.configure(text="Enter löst immer aus. Bitte eine andere Taste am Funk-Auslöser drücken.", fg=ERR), "break")[1]
+              if trig["learning"] else trigger_shoot(e))
 
     def select_camera(_event=None):
         selection = camera_lookup.get(camera_var.get())
@@ -215,7 +351,7 @@ def run(api, auto_close_ms=None):
             except ValueError as e:
                 messagebox.showerror("Kamera", str(e), parent=root)
 
-    camera_combo.bind("<<ComboboxSelected>>", select_camera)
+    camera_combo.bind("<<ComboboxSelected>>", lambda e: (select_camera(e), root.focus_set()))
 
     p_url = panel(left, "Abhol-Adresse")
     p_url.pack(fill="x", pady=(12, 0))
@@ -363,6 +499,9 @@ def run(api, auto_close_ms=None):
                       if s.get("camera_devices") else
                       "Erlaube den Kamerazugriff auf der Laptop-Seite, um angeschlossene Kameras zu finden.")
             )
+            if not trig["learning"] and s.get("trigger_key") != trig["info"]:
+                trig["info"] = s.get("trigger_key")
+                show_trigger()
             if s["lan_url"] != qr_state["url"]:
                 qr_state["url"] = s["lan_url"]
                 draw_qr(s["lan_url"])

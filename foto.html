@@ -15,10 +15,13 @@
   .formats { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }
   .formats button { background: #2b3550; padding: .6em 1em; font-size: .95rem; }
   .formats button.active { background: var(--accent); }
-  .filters { display: flex; gap: .6rem; overflow-x: auto; width: 100%; padding: .2rem .1rem .6rem; scroll-snap-type: x proximity; }
-  .filters button { flex: 0 0 auto; background: transparent; padding: 0; border-radius: 12px; border: 3px solid transparent; scroll-snap-align: start; color: var(--muted); font-size: .8rem; font-weight: 500; }
-  .filters button canvas { display: block; width: 5.2rem; height: 5.2rem; border-radius: 9px; }
-  .filters button span { display: block; padding: .25rem 0 .3rem; }
+  .tabs { display: flex; gap: .4rem; justify-content: center; }
+  .tabs button { background: #2b3550; padding: .45em 1em; font-size: .9rem; border-radius: 999px; }
+  .tabs button.active { background: var(--accent); }
+  .filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; width: 100%; }
+  .filters button { background: transparent; padding: 0; border-radius: 12px; border: 3px solid transparent; color: var(--muted); font-size: .75rem; font-weight: 500; min-width: 0; }
+  .filters button canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; border-radius: 9px; }
+  .filters button span { display: block; padding: .25rem 0 .3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .filters button.active { border-color: var(--accent); color: var(--text); }
   .actions { display: flex; gap: .7rem; flex-wrap: wrap; justify-content: center; }
   .actions button { font-size: 1.1rem; }
@@ -37,9 +40,11 @@
     <canvas id="main"></canvas>
     <p id="logoWarning" class="hint hidden" role="status">Das Logo konnte nicht geladen werden. Das Foto ist trotzdem vollständig, du kannst es ohne Logo speichern.</p>
     <div id="formats" class="formats"></div>
+    <div id="filterTabs" class="tabs"></div>
     <div id="filters" class="filters"></div>
     <div class="actions">
       <button id="logoBtn" class="secondary hidden"></button>
+      <button id="frameBtn" class="secondary"></button>
       <button id="typeBtn" class="secondary"></button>
     </div>
     <div class="actions">
@@ -50,6 +55,7 @@
     <p class="hint">Hochkant ist die Mitte des Querbilds. Das Foto wird nur für kurze Zeit gespeichert und danach automatisch gelöscht.</p>
   </div>
 
+<script src="config.js"></script>
 <script>
 (function () {
   "use strict";
@@ -77,7 +83,7 @@
       try {
         response = await fetch(serverUrl.origin + "/logo/" + LOGO_FILES[kind], {
           headers: { "ngrok-skip-browser-warning": "1" },
-          cache: "no-store",
+          // normales Browser-Caching: der Server erlaubt 5 Minuten, so wird das Logo nicht bei jedem Besucher/Foto neu geladen
           signal: ctrl.signal,
         });
       } finally {
@@ -137,17 +143,25 @@
   }
 
   // ---------- Filter ----------
-  // gray/sepia: 0..1 Anteil, sat/contrast/bright: Faktoren, tint: Farbfaktoren, vignette: 0..1
+  // gray/sepia: 0..1 Anteil, sat/contrast/bright: Faktoren, tint: Farbfaktoren, vignette: 0..1,
+  // fade: Schwarz anheben (0..1), grain: Filmkorn (0..1), poster: Farbstufen pro Kanal, edges: Comic-Konturen (0..1)
+  // group = Reiter, in dem der Filter erscheint (je Reiter höchstens 5, damit alles ohne Scrollen sichtbar ist)
   const FILTERS = [
-    { name: "Original" },
-    { name: "Schwarz-Weiß", gray: 1, contrast: 1.12 },
-    { name: "Sepia", sepia: 1, contrast: 1.05 },
-    { name: "Vintage", sepia: 0.35, contrast: 0.9, bright: 1.05, tint: [1.06, 1.0, 0.9], vignette: 0.45 },
-    { name: "Lebendig", sat: 1.55, contrast: 1.1 },
-    { name: "Warm", tint: [1.1, 1.02, 0.88], sat: 1.1 },
-    { name: "Kühl", tint: [0.9, 1.0, 1.12], sat: 1.05 },
-    { name: "Dramatisch", sat: 0.75, contrast: 1.4, bright: 0.95, vignette: 0.55 },
-    { name: "Pastell", bright: 1.12, contrast: 0.8, sat: 0.8 },
+    { name: "Original", group: "Klassisch" },
+    { name: "Schwarz-Weiß", group: "Klassisch", gray: 1, contrast: 1.12 },
+    { name: "Sepia", group: "Klassisch", sepia: 1, contrast: 1.05 },
+    { name: "Vintage", group: "Klassisch", sepia: 0.35, contrast: 0.9, bright: 1.05, tint: [1.06, 1.0, 0.9], vignette: 0.45 },
+    { name: "Retro", group: "Klassisch", fade: 0.14, tint: [1.06, 1.0, 0.92], sat: 0.85, contrast: 0.95, grain: 0.1, vignette: 0.35 },
+    { name: "Lebendig", group: "Farbe", sat: 1.55, contrast: 1.1 },
+    { name: "Warm", group: "Farbe", tint: [1.1, 1.02, 0.88], sat: 1.1 },
+    { name: "Kühl", group: "Farbe", tint: [0.9, 1.0, 1.12], sat: 1.05 },
+    { name: "Pastell", group: "Farbe", bright: 1.12, contrast: 0.8, sat: 0.8 },
+    { name: "Abendrot", group: "Farbe", tint: [1.15, 0.95, 0.85], sat: 1.3, contrast: 1.05 },
+    { name: "Dramatisch", group: "Effekte", sat: 0.75, contrast: 1.4, bright: 0.95, vignette: 0.55 },
+    { name: "S/W Körnung", group: "Effekte", gray: 1, contrast: 1.25, grain: 0.35, vignette: 0.3 },
+    { name: "Comic", group: "Effekte", sat: 1.5, contrast: 1.2, poster: 5, edges: 1 },
+    { name: "Pop-Art", group: "Effekte", sat: 2, contrast: 1.3, poster: 3, edges: 0.6 },
+    { name: "Film", group: "Effekte", fade: 0.08, tint: [0.96, 1.02, 1.06], sat: 1.1, grain: 0.18, contrast: 1.08 },
   ];
 
   // Pixel-Berechnung (läuft überall, auch auf iPhones ohne canvas-filter)
@@ -157,6 +171,24 @@
     const contrast = f.contrast == null ? 1 : f.contrast, bright = f.bright == null ? 1 : f.bright;
     const tint = f.tint || [1, 1, 1], vig = f.vignette || 0;
     const cx = w / 2, cy = h / 2, maxd = Math.hypot(cx, cy);
+    const fade = f.fade || 0, grain = f.grain || 0, poster = f.poster || 0;
+    // Comic-Konturen: Helligkeitsunterschiede (Sobel) im Originalbild; k = Abstand der Nachbarn, damit die Linien auf großen Fotos sichtbar bleiben
+    let edge = null;
+    if (f.edges) {
+      const lum = new Float32Array(w * h);
+      for (let p = 0, i = 0; p < lum.length; p++, i += 4) lum[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const k = Math.max(1, Math.round(Math.min(w, h) / 700));
+      edge = new Float32Array(w * h);
+      for (let y = k; y < h - k; y++) {
+        for (let x = k; x < w - k; x++) {
+          const p = y * w + x;
+          const gx = lum[p - w * k + k] + 2 * lum[p + k] + lum[p + w * k + k] - lum[p - w * k - k] - 2 * lum[p - k] - lum[p + w * k - k];
+          const gy = lum[p + w * k - k] + 2 * lum[p + w * k] + lum[p + w * k + k] - lum[p - w * k - k] - 2 * lum[p - w * k] - lum[p - w * k + k];
+          edge[p] = Math.min(1, Math.max(0, (Math.abs(gx) + Math.abs(gy) - 120) / 160)) * f.edges;
+        }
+      }
+    }
+    let seed = 123456789; // fester Startwert: das Korn sieht bei jedem Zeichnen gleich aus
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
@@ -178,9 +210,25 @@
         r = (r * bright * tint[0] - 128) * contrast + 128;
         g = (g * bright * tint[1] - 128) * contrast + 128;
         b = (b * bright * tint[2] - 128) * contrast + 128;
+        if (fade) { r = r * (1 - fade) + fade * 200; g = g * (1 - fade) + fade * 200; b = b * (1 - fade) + fade * 200; }
+        if (poster) {
+          const q = 255 / (poster - 1);
+          r = Math.round(Math.min(255, Math.max(0, r)) / q) * q;
+          g = Math.round(Math.min(255, Math.max(0, g)) / q) * q;
+          b = Math.round(Math.min(255, Math.max(0, b)) / q) * q;
+        }
+        if (grain) {
+          seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; // xorshift
+          const n = ((seed >>> 0) / 4294967296 - 0.5) * 2 * grain * 70;
+          r += n; g += n; b += n;
+        }
         if (vig) {
           const dist = Math.hypot(x - cx, y - cy) / maxd;
           const k = 1 - vig * dist * dist;
+          r *= k; g *= k; b *= k;
+        }
+        if (edge) {
+          const k = 1 - edge[y * w + x];
           r *= k; g *= k; b *= k;
         }
         d[i] = r; d[i + 1] = g; d[i + 2] = b; // Uint8ClampedArray begrenzt auf 0..255
@@ -213,11 +261,56 @@
   const orig = document.createElement("canvas");
   const main = $("main");
 
+  // ---------- Rand und Beschriftung (wie bei Sofortbildern) ----------
+  // Text und Datum sind fest eingebaut (Text: FRAME_TEXT in config.js), Besucher können den Rand nur an- oder ausschalten.
+  const CFG = window.CONFIG || {};
+  let frameOn = !!CFG.FRAME_DEFAULT;
+  const frameLines = () => {
+    const lines = [];
+    if (CFG.FRAME_TEXT) lines.push(String(CFG.FRAME_TEXT));
+    if (CFG.FRAME_DATE !== false) lines.push(new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }));
+    return lines;
+  };
+  const frameAvailable = () => !!CFG.FRAME_TEXT || CFG.FRAME_DATE !== false || CFG.FRAME_PLAIN === true;
+
+  function drawFrame(photo) {
+    const w = photo.width, h = photo.height, u = Math.min(w, h);
+    const lines = frameLines();
+    const side = Math.round(u * 0.05);
+    const bottom = lines.length ? Math.round(u * (lines.length > 1 ? 0.2 : 0.15)) : side;
+    main.width = w + 2 * side;
+    main.height = h + side + bottom;
+    const ctx = main.getContext("2d");
+    ctx.fillStyle = "#fbfaf6";
+    ctx.fillRect(0, 0, main.width, main.height);
+    ctx.drawImage(photo, side, side);
+    if (!lines.length) return;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const family = '"Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive, sans-serif';
+    const cx = main.width / 2, zone = bottom + side * 0.2; // Textbereich unter dem Foto
+    const top = h + side;
+    const sizes = lines.length > 1 ? [u * 0.062, u * 0.04] : [u * 0.07];
+    const ys = lines.length > 1 ? [top + bottom * 0.36, top + bottom * 0.74] : [top + bottom * 0.5];
+    lines.forEach((t, i) => {
+      ctx.font = Math.round(sizes[i]) + "px " + family;
+      ctx.fillStyle = i === 0 ? "#2a2a2a" : "#6b6b6b";
+      let size = sizes[i];
+      while (ctx.measureText(t).width > main.width - 2 * side && size > 8) { size *= 0.92; ctx.font = Math.round(size) + "px " + family; }
+      ctx.fillText(t, cx, ys[i]);
+    });
+  }
+
+  let photoDims = { w: 0, h: 0 }; // Größe des Fotos ohne Rand (bestimmt, ob das Quer- oder Hochkant-Logo gilt)
+
   function render() {
     const c = cropRect(orig.width, orig.height, FORMATS[curFormat].ratio);
-    main.width = c.w;
-    main.height = c.h;
-    const ctx = main.getContext("2d");
+    // Foto (Ausschnitt, Filter, Logo) erst in einer Arbeitsfläche aufbauen, der Rand kommt außen herum
+    photoDims = { w: c.w, h: c.h };
+    const photo = frameOn && frameAvailable() ? document.createElement("canvas") : main;
+    photo.width = c.w;
+    photo.height = c.h;
+    const ctx = photo.getContext("2d");
     ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
     if (FILTERS[curFilter].name !== "Original") {
       ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
@@ -226,6 +319,10 @@
     lb.classList.toggle("hidden", !logoFor(c.w, c.h));
     lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
     drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
+    if (photo !== main) drawFrame(photo);
+    const fb = $("frameBtn");
+    fb.classList.toggle("hidden", !frameAvailable());
+    fb.textContent = frameOn ? "🖼 Rand: an" : "🖼 Rand: aus";
     [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
     [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
   }
@@ -236,6 +333,7 @@
   typeLabel();
   $("typeBtn").addEventListener("click", () => { fileType = fileType === "png" ? "jpeg" : "png"; typeLabel(); });
   $("logoBtn").addEventListener("click", () => { logoOn = !logoOn; render(); });
+  $("frameBtn").addEventListener("click", () => { frameOn = !frameOn; render(); });
 
   function buildFormatButtons() {
     FORMATS.forEach((f, i) => {
@@ -263,9 +361,27 @@
       const label = document.createElement("span");
       label.textContent = f.name;
       btn.append(c, label);
+      btn.dataset.group = f.group;
       btn.addEventListener("click", () => { curFilter = i; render(); });
       $("filters").appendChild(btn);
     });
+    // Reiter (Klassisch / Farbe / Effekte): je Reiter eine Reihe, nichts zum Scrollen
+    const groups = [...new Set(FILTERS.map((f) => f.group))];
+    let shown = FILTERS[curFilter].group;
+    const showGroup = (g) => {
+      shown = g;
+      [...$("filters").children].forEach((b) => b.classList.toggle("hidden", b.dataset.group !== g));
+      [...$("filterTabs").children].forEach((b) => b.classList.toggle("active", b.dataset.group === g));
+    };
+    groups.forEach((g) => {
+      const tab = document.createElement("button");
+      tab.textContent = g;
+      tab.dataset.group = g;
+      tab.addEventListener("click", () => showGroup(g));
+      $("filterTabs").appendChild(tab);
+    });
+    showGroup(shown);
+    window.__showFilterGroup = showGroup;
   }
 
   // Hinweis, wie lange das Foto noch auf dem Laptop abrufbar ist
@@ -352,8 +468,9 @@
   }
   function fileName() {
     const filter = curFilter === 0 ? "" : "-" + slug(FILTERS[curFilter].name);
-    const noLogo = !logoOn && logoFor(main.width, main.height) ? "-ohne-logo" : "";
-    return "foto-" + FORMATS[curFormat].id + filter + noLogo + (fileType === "png" ? ".png" : ".jpg");
+    const noLogo = !logoOn && logoFor(photoDims.w, photoDims.h) ? "-ohne-logo" : "";
+    const rand = frameOn && frameAvailable() ? "-rand" : "";
+    return "foto-" + FORMATS[curFormat].id + filter + noLogo + rand + (fileType === "png" ? ".png" : ".jpg");
   }
 
   $("saveBtn").addEventListener("click", async () => {

@@ -20,6 +20,13 @@ window.CONFIG = {
   // "contain" = zeigt das ganze Bild genau wie im Foto, mit schwarzen Balken
   VIEW_FIT: "cover",
 
+  // Rand um das Foto (wie bei Sofortbildern), Besucher können ihn auf der Foto-Seite ein- und ausschalten.
+  // Text und Datum sind fest eingebaut. FRAME_TEXT leer lassen = keine Textzeile.
+  FRAME_TEXT: "Aktionsstand",
+  FRAME_DATE: true,       // Datum unter dem Text (Datum des Besuchs auf der Foto-Seite)
+  FRAME_DEFAULT: false,   // true = Rand ist beim Öffnen schon eingeschaltet
+  FRAME_PLAIN: false,     // true = auch ohne Text und Datum ein einfacher weißer Rand
+
   // Titel (Browser-Tab)
   TITLE: "Foto-Aktion"
 };

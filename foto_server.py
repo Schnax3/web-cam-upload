@@ -46,7 +46,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
-CAMERA_SETTINGS_FILE = ROOT / ".camera-settings.json"
+DATA_DIR = Path(os.environ.get("FOTO_DATA_DIR") or ROOT)  # Fotos, Schlüssel, Zertifikate, Einstellungen (nur für Tests umgelenkt)
+CAMERA_SETTINGS_FILE = DATA_DIR / ".camera-settings.json"
 LOG = collections.deque(maxlen=400)  # (Nr, Zeit, Text) für das Admin-Fenster
 LOG_N = [0]
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -64,7 +65,7 @@ STATIC_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
 }
-LAN_FILES = {"handy.html", "style.css", "config.js"}  # das darf ein Handy im WLAN laden
+LAN_FILES = {"handy.html", "fern.html", "style.css", "config.js"}  # das darf ein Handy im WLAN laden
 
 
 def say(*parts):
@@ -88,7 +89,7 @@ class State:
     visitor_size = 2560   # längste Seite der Abruf-Kopie (0 = keine Kopie, Original ausliefern)
     visitor_quality = 85
     was_phone = False
-    photos = ROOT / "photos"
+    photos = DATA_DIR / "photos"
     public_url = None
     pages_origin = "https://schnax3.github.io"
     key = ""
@@ -102,6 +103,8 @@ class State:
     camera_devices = []
     camera_selection = "auto"
     default_camera_selection = "auto"
+    trigger_key = None   # Funk-Auslöser: {"key": JS-Tastenname, "keysym": Tk-Name, "label": Anzeige} oder None
+    remote_key = ""      # Schlüssel der Fernsteuerungs-Seite (aus dem Handy-Schlüssel abgeleitet)
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
@@ -119,6 +122,30 @@ def lan_url():
         return None
     scheme = "https" if State.tls else "http"
     return f"{scheme}://{State.lan_ip}:{State.phone_port}/handy.html#{State.key}"
+
+
+def remote_url():
+    """Adresse der Fernsteuerungs-Seite (eigenes Handy im WLAN)."""
+    if not State.lan_ip:
+        return None
+    scheme = "https" if State.tls else "http"
+    return f"{scheme}://{State.lan_ip}:{State.phone_port}/fern.html#{State.remote_key}"
+
+
+def list_photos():
+    """Gespeicherte Fotos (neueste zuerst) mit Alter und Restzeit."""
+    now = time.time()
+    photos = []
+    if State.photos.is_dir():
+        for f in State.photos.glob("*.jpg"):
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
+                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
+    photos.sort(key=lambda p: p["age"])
+    return photos
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -178,6 +205,13 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return hmac.compare_digest(self.headers.get("X-Key", ""), State.key)
 
+    def remote_ok(self):
+        """Fernsteuerung: nur Laptop/WLAN, mit dem eigenen Schlüssel (nicht dem der Handy-Kamera)."""
+        k = self.kind()
+        if k not in ("local", "lan") or not self.host_ok(k) or not self.origin_ok():
+            return False
+        return bool(State.remote_key) and hmac.compare_digest(self.headers.get("X-Key", ""), State.remote_key)
+
     def cors(self):
         # Nur die GitHub-Pages-Seite darf Fotos per Browser abrufen (foto.html)
         if self.headers.get("Origin") == State.pages_origin:
@@ -190,7 +224,8 @@ class Handler(BaseHTTPRequestHandler):
         self.cors()
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in getattr(self, "extra", {}):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         for k, v in getattr(self, "extra", {}).items():
             self.send_header(k, v)
@@ -288,6 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                     "phone": phone_connected(), "seq": State.seq, "token": State.last_token,
                     "latest": latest, "tunnel": State.public_url is not None,
                     "camera_selection": State.camera_selection,
+                    "trigger_key": State.trigger_key,
                 })
 
         if path == "/laptop-commands":
@@ -302,6 +338,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(403, {"error": "nur lokal"})
             return self.stream()
 
+        if path == "/remote/state":
+            if not self.remote_ok():
+                return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
+            photos = [{k: p[k] for k in ("token", "size", "age", "left")} for p in list_photos()]
+            with State.cond:
+                laptop = time.time() - State.laptop_page_seen <= 5
+            return self.reply_json(200, {"photos": photos, "phone": phone_connected(), "laptop": laptop,
+                                         "tunnel": State.public_url is not None, "ttl": State.ttl})
+
+        m = re.fullmatch(r"/remote/photo/([^/]+)", path)
+        if m:
+            if not self.remote_ok():
+                return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
+            token = m.group(1)
+            if not TOKEN_RE.match(token):
+                return self.reply_json(404, {"error": "nicht gefunden"})
+            for ext, ctype in (("webp", "image/webp"), ("jpg", "image/jpeg")):
+                try:
+                    return self.reply(200, (State.photos / f"{token}.{ext}").read_bytes(), ctype)
+                except OSError:
+                    continue
+            return self.reply_json(404, {"error": "nicht gefunden"})
+
         m = re.fullmatch(r"/logo/(quer|hochkant)\.svg", path)
         if m:
             logo_path = ROOT / f"logo-{m.group(1)}.svg"
@@ -309,6 +368,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = logo_path.read_bytes()
             except OSError:
                 return self.reply_json(404, {"error": "Logo nicht gefunden"})
+            self.extra = {"Cache-Control": "public, max-age=300"}  # Logo ändert sich selten: 5 Minuten im Handy merken
             return self.reply(200, data, "image/svg+xml")
 
         m = re.fullmatch(r"/img/([^/]+)", path)
@@ -464,6 +524,36 @@ class Handler(BaseHTTPRequestHandler):
                 State.last_token = token
             return self.reply_json(200, {"ok": True})
 
+        if path == "/remote/shoot":
+            if not self.remote_ok():
+                return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
+            self.read_body(1024)
+            try:
+                admin_shoot()
+            except ValueError as e:
+                return self.reply_json(409, {"error": str(e)})
+            return self.reply_json(200, {"ok": True})
+
+        if path == "/remote/delete":
+            if not self.remote_ok():
+                return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
+            body = self.read_body(65536)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body)
+            except (ValueError, TypeError):
+                return self.reply_json(400, {"error": "ungültige Anfrage"})
+            if not isinstance(payload, dict):
+                return self.reply_json(400, {"error": "ungültige Anfrage"})
+            if payload.get("all") is True:
+                n = admin_delete(None)
+            elif isinstance(payload.get("tokens"), list) and all(isinstance(t, str) for t in payload["tokens"]):
+                n = admin_delete(payload["tokens"][:200])
+            else:
+                return self.reply_json(400, {"error": "tokens oder all fehlt"})
+            return self.reply_json(200, {"deleted": n})
+
         if path == "/cmd":  # Befehl vom Laptop an das Handy
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
@@ -541,7 +631,7 @@ def detect_lan_ip():
 
 
 def load_key(cli_key):
-    f = ROOT / ".pairkey"
+    f = DATA_DIR / ".pairkey"
     if cli_key:
         if not KEY_RE.match(cli_key):
             sys.exit("--key: nur Buchstaben, Ziffern, _ und -, 6 bis 64 Zeichen")
@@ -630,7 +720,7 @@ def ensure_tkinter(auto_install=True):
 
 def ensure_cert(ip, auto_install):
     """Erzeugt (falls nötig) ein selbstsigniertes Zertifikat für die WLAN-Adresse. Gibt (cert, key) oder None."""
-    d = ROOT / "certs"
+    d = DATA_DIR / "certs"
     cert_f, key_f, ip_f = d / "cert.pem", d / "key.pem", d / "ip.txt"
     try:
         fresh = (cert_f.is_file() and key_f.is_file() and ip_f.read_text() == str(ip)
@@ -895,24 +985,15 @@ def tunnel_loop(exes, port, order):
 
 def admin_snapshot():
     """Daten für das Admin-Fenster."""
-    now = time.time()
-    photos = []
-    if State.photos.is_dir():
-        for f in State.photos.glob("*.jpg"):
-            try:
-                st = f.stat()
-            except OSError:
-                continue
-            photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
-                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
-    photos.sort(key=lambda p: p["age"])
+    photos = list_photos()
     with State.cond:
         camera_devices = list(State.camera_devices)
         camera_selection = State.camera_selection
         default_camera_selection = State.default_camera_selection
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
             "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
-            "camera_selection": camera_selection, "default_camera_selection": default_camera_selection}
+            "camera_selection": camera_selection, "default_camera_selection": default_camera_selection,
+            "trigger_key": State.trigger_key, "remote_url": remote_url()}
 
 
 def admin_select_camera(selection):
@@ -934,6 +1015,17 @@ def admin_select_camera(selection):
     say(f"Kameraquelle gewählt: {label}")
 
 
+def save_settings():
+    """Schreibt die lokalen Einstellungen (Standardkamera, Funk-Auslöser). Fehler als ValueError."""
+    tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
+    try:
+        tmp.write_text(json.dumps({"default_camera": State.default_camera_selection,
+                                   "trigger_key": State.trigger_key}), encoding="utf-8")
+        os.replace(tmp, CAMERA_SETTINGS_FILE)
+    except OSError as e:
+        raise ValueError(f"Einstellung konnte nicht gespeichert werden: {e}") from e
+
+
 def admin_set_default_camera(selection):
     """Speichert die Standardkamera lokal und aktiviert sie sofort."""
     with State.cond:
@@ -943,15 +1035,34 @@ def admin_set_default_camera(selection):
                                 if selection == "device:" + device["deviceId"]), None)
         if selection not in ("auto", "wifi") and selected_device is None:
             raise ValueError("Kamera ist nicht verfügbar. Öffne zuerst die Laptop-Seite und erlaube den Kamerazugriff.")
-        settings_tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
-        try:
-            settings_tmp.write_text(json.dumps({"default_camera": selection}), encoding="utf-8")
-            os.replace(settings_tmp, CAMERA_SETTINGS_FILE)
-        except OSError as e:
-            raise ValueError(f"Standardeinstellung konnte nicht gespeichert werden: {e}") from e
+        previous = State.default_camera_selection
         State.default_camera_selection = selection
+        try:
+            save_settings()
+        except ValueError:
+            State.default_camera_selection = previous
+            raise
         State.camera_selection = selection
     say("Standardkamera gespeichert: " + selection)
+
+
+def admin_set_trigger_key(info):
+    """Funk-Auslöser: Taste speichern (dict mit key/keysym/label) oder None zum Entfernen."""
+    if info is not None:
+        if (not isinstance(info, dict) or not all(isinstance(info.get(k), str) and 0 < len(info[k]) <= 40
+                                                  for k in ("key", "keysym", "label"))
+                or info["key"] == "Enter"):
+            raise ValueError("Ungültige Taste.")
+        info = {k: info[k] for k in ("key", "keysym", "label")}
+    with State.cond:
+        previous = State.trigger_key
+        State.trigger_key = info
+        try:
+            save_settings()
+        except ValueError:
+            State.trigger_key = previous
+            raise
+    say("Funk-Auslöser: " + (f"Taste „{info['label']}“ angelernt" if info else "entfernt"))
 
 
 def admin_shoot():
@@ -993,6 +1104,7 @@ def run_admin_window(auto_install=True):
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
             "select_camera": admin_select_camera, "set_default_camera": admin_set_default_camera,
+            "set_trigger_key": admin_set_trigger_key,
             "shoot": admin_shoot,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
@@ -1053,8 +1165,13 @@ def main():
         default_camera = "auto"
     State.default_camera_selection = default_camera
     State.camera_selection = default_camera
+    tk_info = saved_settings.get("trigger_key") if isinstance(saved_settings, dict) else None
+    if (isinstance(tk_info, dict) and all(isinstance(tk_info.get(k), str) and 0 < len(tk_info[k]) <= 40
+                                          for k in ("key", "keysym", "label")) and tk_info["key"] != "Enter"):
+        State.trigger_key = {k: tk_info[k] for k in ("key", "keysym", "label")}
     State.photos.mkdir(exist_ok=True)
     State.key = load_key(args.key)
+    State.remote_key = hmac.new(State.key.encode(), b"fernsteuerung", "sha256").hexdigest()[:24]
     State.lan_ip = None if args.no_lan else (args.lan_ip or detect_lan_ip())
 
     # Laptop-Seite: nur lokal erreichbar
@@ -1107,6 +1224,7 @@ def main():
     say(f"Laptop-Seite:  http://localhost:{args.port}/")
     if lan_url():
         say(f"Handy-Seite:   {lan_url()}   (QR dafür steht im Admin-Fenster)")
+        say(f"Fernsteuerung: {remote_url()}   (zum Auslösen/Löschen vom eigenen Handy; QR im Admin-Fenster)")
     elif not args.no_lan:
         say("!! Keine WLAN-Adresse gefunden. Mit --lan-ip 192.168.x.x angeben.")
     if State.public_url:
