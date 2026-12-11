@@ -35,7 +35,7 @@
 
   <div id="stage" class="hidden">
     <canvas id="main"></canvas>
-    <p id="logoWarning" class="hint hidden" role="status">Logo konnte nicht vom Foto-Server geladen werden. Prüfe, dass beide SVG-Dateien im App-Ordner liegen und der Server läuft.</p>
+    <p id="logoWarning" class="hint hidden" role="status">Das Logo konnte nicht geladen werden. Das Foto ist trotzdem vollständig, du kannst es ohne Logo speichern.</p>
     <div id="formats" class="formats"></div>
     <div id="filters" class="filters"></div>
     <div class="actions">
@@ -67,26 +67,49 @@
   // SVG-Dateien werden vom Foto-Server über denselben Tunnel wie das Foto geladen.
   const LOGO_FILES = { quer: "quer.svg", hochkant: "hochkant.svg" };
   const logos = { quer: null, hochkant: null };
+  // Ergebnis: "ok", "fehlt" (Datei gibt es nicht: dann einfach kein Logo, keine Warnung) oder "fehler"
   async function loadLogo(kind) {
     let objectUrl;
     try {
-      const response = await fetch(serverUrl.origin + "/logo/" + LOGO_FILES[kind], {
-        headers: { "ngrok-skip-browser-warning": "1" },
-        cache: "no-store",
-      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000); // hängt der Tunnel, bleibt die Seite trotzdem nutzbar
+      let response;
+      try {
+        response = await fetch(serverUrl.origin + "/logo/" + LOGO_FILES[kind], {
+          headers: { "ngrok-skip-browser-warning": "1" },
+          cache: "no-store",
+          signal: ctrl.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (response.status === 404) return "fehlt";
       if (!response.ok) throw new Error("HTTP " + response.status);
-      objectUrl = URL.createObjectURL(await response.blob());
+      let svg = await response.text();
+      // SVG ohne width/height (nur viewBox) hat in manchen Browsern keine Größe: aus der viewBox ergänzen
+      const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+      const root = doc.documentElement;
+      if (root && root.nodeName === "svg" && (!root.getAttribute("width") || !root.getAttribute("height") || /%/.test(root.getAttribute("width") + root.getAttribute("height")))) {
+        const vb = (root.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+        if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+          root.setAttribute("width", vb[2]);
+          root.setAttribute("height", vb[3]);
+          svg = new XMLSerializer().serializeToString(root);
+        }
+      }
+      objectUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
       const img = new Image();
       await new Promise((resolve, reject) => {
         img.onload = resolve;
         img.onerror = () => reject(new Error("ungültige SVG-Datei"));
         img.src = objectUrl;
       });
+      if (!img.naturalWidth || !img.naturalHeight) throw new Error("SVG ohne Größe (width/height oder viewBox fehlt)");
       logos[kind] = img;
-      return true;
+      return "ok";
     } catch (e) {
       console.error("Logo konnte nicht geladen werden (" + kind + "):", e);
-      return false;
+      return "fehler";
     } finally {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     }
@@ -302,7 +325,7 @@
         : "Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
     }
     const logosLoaded = await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
-    $("logoWarning").classList.toggle("hidden", logosLoaded.every(Boolean));
+    $("logoWarning").classList.toggle("hidden", !logosLoaded.includes("fehler"));
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {

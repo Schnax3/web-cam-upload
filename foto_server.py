@@ -17,7 +17,7 @@ Beim Start erledigt das Skript automatisch:
 Wer darf was (Server prüft pro Anfrage, woher sie kommt):
   lokal  (Laptop selbst):  alles
   lan    (Handy im WLAN):  nur Handy-Seite, Livebild und Foto senden, nur mit Schlüssel
-  remote (über Tunnel):    nur GET /img/<Token>
+  remote (über Tunnel):    nur GET /img/<Token> und GET /logo/quer.svg bzw. hochkant.svg
 
 Start:   python foto_server.py
 """
