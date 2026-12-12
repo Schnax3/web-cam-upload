@@ -219,6 +219,33 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(st, 404)
             self.assertNotIn("max-age", h.get("cache-control", ""))
 
+    def test_faces_header(self):
+        """Gesichtserkennung: Der Abruf liefert die Gesichtsrahmen in X-Faces (braucht OpenCV und scikit-image als Testbild)."""
+        try:
+            import cv2  # noqa: F401
+            from skimage import data
+            from PIL import Image
+        except ImportError:
+            self.skipTest("OpenCV oder scikit-image fehlt")
+        if cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml").empty():
+            self.skipTest("OpenCV ohne Cascade-Dateien (OpenCV 5?)")
+        im = Image.new("RGB", (1600, 900), (70, 90, 120))
+        im.paste(Image.fromarray(data.astronaut()).resize((700, 700)), (120, 100))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=92)
+        st, _, body = self.request("POST", "/upload", buf.getvalue(), {"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 200, body)
+        token = json.loads(body)["token"]
+        st, h, _ = self.get("/img/" + token)
+        self.assertEqual(st, 200)
+        boxes = [tuple(map(float, b.split(","))) for b in h.get("x-faces", "").split(";") if b]
+        self.assertEqual(len(boxes), 1, h.get("x-faces"))
+        x, y, w, hh = boxes[0]
+        self.assertTrue(0.15 < x + w / 2 < 0.35, boxes)   # Gesicht liegt im linken Drittel
+        # ein Bild ohne Gesicht liefert keinen Treffer
+        plain = self.upload()
+        self.assertEqual(self.get("/img/" + plain)[1].get("x-faces", ""), "")
+
     def test_photos_not_cached(self):
         token = self.upload()
         self.assertEqual(self.get("/img/" + token)[1]["cache-control"], "no-store")

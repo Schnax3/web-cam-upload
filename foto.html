@@ -44,6 +44,7 @@
     <div id="filters" class="filters"></div>
     <div class="actions">
       <button id="logoBtn" class="secondary hidden"></button>
+      <button id="faceBtn" class="secondary hidden"></button>
       <button id="frameBtn" class="secondary"></button>
       <button id="typeBtn" class="secondary"></button>
     </div>
@@ -52,7 +53,7 @@
       <button id="shareBtn" class="secondary hidden">📤 Teilen / Sichern</button>
     </div>
     <p id="expiry" class="hint hidden"></p>
-    <p class="hint">Hochkant ist die Mitte des Querbilds. Das Foto wird nur für kurze Zeit gespeichert und danach automatisch gelöscht.</p>
+    <p class="hint">Hochkant ist ein Ausschnitt des Querbilds, die Gesichter bleiben im Bild. Das Foto wird nur für kurze Zeit gespeichert und danach automatisch gelöscht.</p>
   </div>
 
 <script src="config.js"></script>
@@ -134,12 +135,43 @@
   }
 
   // Ausschnitt aus der Mitte des Originals berechnen
+  // Gesichter (vom Server erkannt): [{x, y, w, h}] normiert 0..1. Leer = nicht gefunden oder keine Erkennung.
+  let faces = [];
+  let faceCrop = true; // Besucher kann auf Bildmitte umschalten
+
+  // Schneidet auf das Format zu. Mit Gesichtern wird das Fenster so gelegt, dass möglichst alle (mit etwas Rand) drin sind.
   function cropRect(w, h, ratio) {
     if (!ratio) return { x: 0, y: 0, w: w, h: h };
     let cw = w, ch = h;
     if (w / h > ratio) cw = Math.round(h * ratio); // zu breit: Seiten abschneiden
     else ch = Math.round(w / ratio);               // zu hoch: oben/unten abschneiden
-    return { x: Math.round((w - cw) / 2), y: Math.round((h - ch) / 2), w: cw, h: ch };
+    let x = Math.round((w - cw) / 2), y = Math.round((h - ch) / 2);
+    if (faceCrop && faces.length && (cw < w || ch < h)) {
+      const horizontal = cw < w;
+      const total = horizontal ? w : h, win = horizontal ? cw : ch;
+      // Gesichter als Strecken auf der beschnittenen Achse, mit 35 % Rand (Haare, Kinn); größere Gesichter zählen mehr
+      const spans = faces.map((f) => {
+        const size = horizontal ? f.w : f.h, pos = horizontal ? f.x : f.y;
+        const pad = size * 0.35;
+        return { a: (pos - pad) * total, b: (pos + size + pad) * total, weight: f.w * f.h };
+      });
+      const centre = spans.reduce((s, f) => s + (f.a + f.b) / 2 * f.weight, 0) / spans.reduce((s, f) => s + f.weight, 0);
+      let best = null;
+      const steps = 80;
+      for (let i = 0; i <= steps; i++) {
+        const start = (total - win) * i / steps;
+        let score = 0;
+        for (const f of spans) {
+          const visible = Math.max(0, Math.min(f.b, start + win) - Math.max(f.a, start));
+          score += (visible / (f.b - f.a)) * f.weight;
+        }
+        // bei gleichem Ergebnis das Fenster nehmen, dessen Mitte am nächsten am Schwerpunkt der Gesichter liegt
+        const dist = Math.abs(start + win / 2 - centre);
+        if (!best || score > best.score + 1e-9 || (Math.abs(score - best.score) <= 1e-9 && dist < best.dist)) best = { start, score, dist };
+      }
+      if (horizontal) x = Math.round(best.start); else y = Math.round(best.start);
+    }
+    return { x: x, y: y, w: cw, h: ch };
   }
 
   // ---------- Filter ----------
@@ -320,6 +352,9 @@
     lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
     drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
     if (photo !== main) drawFrame(photo);
+    const cb = $("faceBtn");
+    cb.classList.toggle("hidden", !(faces.length && FORMATS[curFormat].ratio && (c.w < orig.width || c.h < orig.height)));
+    cb.textContent = faceCrop ? "👤 Gesichter im Bild: an" : "👤 Gesichter im Bild: aus";
     const fb = $("frameBtn");
     fb.classList.toggle("hidden", !frameAvailable());
     fb.textContent = frameOn ? "🖼 Rand: an" : "🖼 Rand: aus";
@@ -333,6 +368,7 @@
   typeLabel();
   $("typeBtn").addEventListener("click", () => { fileType = fileType === "png" ? "jpeg" : "png"; typeLabel(); });
   $("logoBtn").addEventListener("click", () => { logoOn = !logoOn; render(); });
+  $("faceBtn").addEventListener("click", () => { faceCrop = !faceCrop; render(); });
   $("frameBtn").addEventListener("click", () => { frameOn = !frameOn; render(); });
 
   function buildFormatButtons() {
@@ -433,6 +469,10 @@
       if (!res.ok) return showError("Foto konnte nicht geladen werden (Fehler " + res.status + ").");
       blob = await readWithProgress(res);
       clearTimeout(timer);
+      faces = (res.headers.get("X-Faces") || "").split(";").filter(Boolean).map((t) => {
+        const [x, y, w, h] = t.split(",").map(Number);
+        return { x: x, y: y, w: w, h: h };
+      }).filter((f) => [f.x, f.y, f.w, f.h].every((v) => isFinite(v) && v >= 0 && v <= 1) && f.w > 0 && f.h > 0);
       const left = parseInt(res.headers.get("X-Expires-In") || "", 10);
       if (left >= 0) startExpiry(left);
     } catch (e) {

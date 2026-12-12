@@ -86,6 +86,8 @@ class State:
     phone_port = 8766
     tls = False
     ttl = 10 * 60
+    faces = True          # Gesichtserkennung für den Hochkant-Ausschnitt
+    cascade = None
     visitor_size = 2560   # längste Seite der Abruf-Kopie (0 = keine Kopie, Original ausliefern)
     visitor_quality = 85
     was_phone = False
@@ -122,6 +124,9 @@ def lan_url():
         return None
     scheme = "https" if State.tls else "http"
     return f"{scheme}://{State.lan_ip}:{State.phone_port}/handy.html#{State.key}"
+
+
+PHOTO_EXTS = ("jpg", "webp", "faces")  # Dateien, die zu einem Foto gehören (Original, Abruf-Kopie, Gesichter)
 
 
 def remote_url():
@@ -217,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Origin") == State.pages_origin:
             self.send_header("Access-Control-Allow-Origin", State.pages_origin)
             self.send_header("Vary", "Origin")
-            self.send_header("Access-Control-Expose-Headers", "X-Expires-In, Content-Length")
+            self.send_header("Access-Control-Expose-Headers", "X-Expires-In, X-Faces, Content-Length")
 
     def reply(self, code, body=b"", ctype="application/json"):
         self.send_response(code)
@@ -284,11 +289,44 @@ class Handler(BaseHTTPRequestHandler):
             say(f"  (keine Abruf-Kopie: {e})")
 
     @staticmethod
+    def find_faces(token, data):
+        """Gesichter suchen (OpenCV, Haar-Cascade) und als Text neben dem Foto ablegen: x,y,b,h normiert, getrennt mit ';'.
+        Die Foto-Seite schneidet damit Hochkant so aus, dass die Gesichter im Bild bleiben."""
+        if not State.faces:
+            return
+        try:
+            import io
+            import cv2
+            import numpy as np
+            from PIL import Image
+            t0 = time.time()
+            img = Image.open(io.BytesIO(data))
+            img.draft("RGB", (1000, 1000))  # JPEG gleich verkleinert dekodieren: viel schneller
+            img = img.convert("L")
+            img.thumbnail((800, 800))
+            w, h = img.size
+            gray = cv2.equalizeHist(np.asarray(img))
+            cascade = State.cascade
+            if cascade is None:
+                cascade = State.cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+                if cascade.empty():
+                    State.faces = False
+                    raise RuntimeError("Cascade-Datei fehlt (OpenCV 5?). Installieren: pip install \"opencv-python-headless<5\"")
+            found = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(max(24, w // 30), max(24, w // 30)))
+            boxes = sorted(((int(x), int(y), int(bw), int(bh)) for x, y, bw, bh in found), key=lambda b: -b[2] * b[3])[:20]
+            text = ";".join(f"{x / w:.4f},{y / h:.4f},{bw / w:.4f},{bh / h:.4f}" for x, y, bw, bh in boxes)
+            (State.photos / f"{token}.faces").write_text(text, encoding="ascii")
+            say(f"  Gesichter: {len(boxes)} ({time.time() - t0:.2f} s)")
+        except Exception as e:  # noqa: BLE001  ohne OpenCV oder bei Fehlern: Foto wird in der Mitte zugeschnitten
+            say(f"  (keine Gesichtserkennung: {e})")
+
+    @staticmethod
     def save_photo(data, src="laptop"):
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
         Handler.make_visitor_copy(token, data)
+        Handler.find_faces(token, data)
         State.latest_token = token
         say(f"  Foto gespeichert ({'Handy' if src == 'phone' else 'Laptop-Kamera'})")
         return token
@@ -388,6 +426,12 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 return self.reply_json(404, {"error": "nicht gefunden"})
             self.extra = {}
+            try:
+                faces = (State.photos / f"{token}.faces").read_text(encoding="ascii")
+                if re.fullmatch(r"[0-9.,;]{0,2000}", faces):
+                    self.extra["X-Faces"] = faces
+            except OSError:
+                pass
             try:
                 left = int(State.ttl - (time.time() - (State.photos / f"{token}.jpg").stat().st_mtime))
                 self.extra["X-Expires-In"] = str(max(0, left))
@@ -598,7 +642,7 @@ def cleanup_loop():
         now = time.time()
         if State.photos.is_dir():
             n = 0
-            for f in list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp")):
+            for f in [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)]:
                 try:
                     if now - f.stat().st_mtime > State.ttl:
                         f.unlink()
@@ -680,7 +724,7 @@ def ensure_package(name, pip_name=None, why="", auto_install=True):
         importlib.import_module(name)
         return True
     except ImportError:
-        say(f"!! '{pip_name}' konnte nicht installiert werden (Internet? Manuell: pip install {pip_name})")
+        say(f"!! '{pip_name}' konnte nicht installiert werden (Internet? Manuell: pip install \"{pip_name}\")")
         return False
 
 
@@ -1078,9 +1122,9 @@ def admin_shoot():
 def admin_delete(tokens=None):
     """Fotos löschen: Liste von Tokens oder None für alle."""
     if tokens is None:
-        files = (list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp"))) if State.photos.is_dir() else []
+        files = [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)] if State.photos.is_dir() else []
     else:
-        files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in ("jpg", "webp")]
+        files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in PHOTO_EXTS]
     n = 0
     for f in files:
         try:
@@ -1129,6 +1173,7 @@ def main():
     ap.add_argument("--ttl", type=float, default=10, help="Minuten, nach denen Fotos gelöscht werden (Standard 10)")
     ap.add_argument("--visitor-size", type=int, default=2560, help="Längste Seite der WebP-Kopie für Besucher in Pixeln (Standard 2560, 0 = Original-JPEG ausliefern)")
     ap.add_argument("--visitor-quality", type=int, default=85, help="WebP-Qualität der Besucher-Kopie 1-100 (Standard 85)")
+    ap.add_argument("--no-faces", action="store_true", help="Keine Gesichtserkennung: Hochkant wird immer aus der Bildmitte geschnitten")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
     ap.add_argument("--public-url", help="Eigene https-Adresse statt des automatischen Tunnels (z. B. Tailscale Funnel)")
     ap.add_argument("--tunnel-provider", choices=("cloudflare", "ngrok"), default="ngrok",
@@ -1145,6 +1190,11 @@ def main():
     State.http_port = args.port
     State.phone_port = args.phone_port
     State.ttl = int(args.ttl * 60)
+    State.faces = not args.no_faces
+    if State.faces and not (ensure_package("cv2", "opencv-python-headless<5", why="für die Gesichtserkennung beim Hochkant-Zuschnitt", auto_install=not args.no_install)
+                            and ensure_package("numpy", "numpy", why="für die Gesichtserkennung", auto_install=not args.no_install)):
+        say("   Ohne OpenCV wird Hochkant aus der Bildmitte geschnitten.")
+        State.faces = False
     State.visitor_size = max(0, args.visitor_size)
     State.visitor_quality = min(100, max(1, args.visitor_quality))
     if State.visitor_size and not ensure_package("PIL", "pillow", why="für die kleine Foto-Kopie zum Abruf", auto_install=not args.no_install):
