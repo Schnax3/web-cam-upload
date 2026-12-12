@@ -8,53 +8,125 @@
 <title>Dein Foto</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  body { display: flex; flex-direction: column; align-items: center; padding: 1rem; gap: 1rem; text-align: center; min-height: 100%; }
-  h1 { margin: 0; font-size: 1.4rem; }
-  #stage { width: 100%; max-width: 44rem; display: flex; flex-direction: column; gap: 1rem; align-items: center; }
-  #main { width: auto; height: auto; max-width: 100%; max-height: 68vh; border-radius: 14px; background: #000; display: block; }
-  .formats { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }
-  .formats button { background: #2b3550; padding: .6em 1em; font-size: .95rem; }
-  .formats button.active { background: var(--accent); }
-  .tabs { display: flex; gap: .4rem; justify-content: center; }
-  .tabs button { background: #2b3550; padding: .45em 1em; font-size: .9rem; border-radius: 999px; }
-  .tabs button.active { background: var(--accent); }
+  :root { --card: #171e30; --line: #26304a; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { height: auto; min-height: 100%; padding: 0; }
+  .page { max-width: 34rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + .8rem) 1rem 1rem; display: flex; flex-direction: column; gap: 1rem; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+  h1 { margin: 0; font-size: 1.25rem; }
+
+  /* Restzeit */
+  .timer { position: relative; overflow: hidden; border-radius: 999px; background: var(--card); padding: .35em .9em; font-size: .85rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .timer i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ok); transform-origin: left; transition: transform 1s linear, background .4s; }
+  .timer.warn { color: #ffb347; } .timer.warn i { background: #ffb347; }
+  .timer.crit { color: var(--err); animation: pulse 1.2s ease-in-out infinite; } .timer.crit i { background: var(--err); }
+  @keyframes pulse { 50% { background: rgba(255, 84, 112, .18); } }
+
+  /* Laden */
+  .skeleton { background: var(--card); border-radius: 18px; aspect-ratio: 4 / 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; overflow: hidden; position: relative; }
+  .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .06) 50%, transparent 70%); animation: shimmer 1.6s infinite; }
+  @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .skeleton .emoji { font-size: 2.6rem; }
+  .loadbar { width: 55%; height: 6px; border-radius: 3px; background: #2b3550; overflow: hidden; }
+  .loadbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
+  #loading .hint { text-align: center; }
+
+  /* Fehler */
+  .errorcard { background: var(--card); border-radius: 18px; padding: 2rem 1.2rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .7rem; }
+  .errorcard .emoji { font-size: 3rem; }
+  .errorcard h2 { margin: 0; font-size: 1.2rem; }
+  .errorcard p { margin: 0; color: var(--muted); }
+
+  /* Foto */
+  #stage { display: flex; flex-direction: column; gap: 1rem; padding-bottom: 6.5rem; }
+  .photo { display: flex; justify-content: center; }
+  #main { width: auto; height: auto; max-width: 100%; max-height: 62vh; max-height: 62dvh; border-radius: 14px; background: #000; display: block; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+
+  /* Einstellungen */
+  .panel { background: var(--card); border-radius: 18px; padding: .9rem; display: flex; flex-direction: column; gap: .5rem; }
+  .label { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: .4rem; }
+  .label:first-child { margin-top: 0; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #0f1420; border-radius: 12px; padding: 3px; gap: 3px; }
+  .seg button { background: transparent; color: var(--muted); border-radius: 9px; padding: .6em .2em; font-size: .88rem; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: .15rem; line-height: 1.1; }
+  .seg button b { display: block; border: 2px solid currentColor; border-radius: 3px; }
+  .seg button.active { background: var(--accent); color: #fff; }
+  .tabs { display: flex; gap: .4rem; }
+  .tabs button { background: transparent; color: var(--muted); padding: .4em .9em; font-size: .85rem; border-radius: 999px; border: 1px solid var(--line); }
+  .tabs button.active { background: #2b3550; color: var(--text); border-color: #2b3550; }
   .filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; width: 100%; }
-  .filters button { background: transparent; padding: 0; border-radius: 12px; border: 3px solid transparent; color: var(--muted); font-size: .75rem; font-weight: 500; min-width: 0; }
+  .filters button { background: transparent; padding: 0; border-radius: 12px; border: 3px solid transparent; color: var(--muted); font-size: .72rem; font-weight: 500; min-width: 0; }
   .filters button canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; border-radius: 9px; }
   .filters button span { display: block; padding: .25rem 0 .3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .filters button.active { border-color: var(--accent); color: var(--text); }
-  .actions { display: flex; gap: .7rem; flex-wrap: wrap; justify-content: center; }
-  .actions button { font-size: 1.1rem; }
-  .hint { color: var(--muted); font-size: .85rem; max-width: 32rem; margin: 0; }
-  .spinner { width: 3rem; height: 3rem; border: 5px solid #2b3550; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin: 3rem auto; }
-  @keyframes spin { to { transform: rotate(360deg); } }
+  .chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .chips button { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: .5em .9em; font-size: .88rem; border-radius: 999px; min-height: 40px; }
+  .chips button::before { content: "○ "; }
+  .chips button.on { background: rgba(255, 107, 61, .14); border-color: var(--accent); color: var(--text); }
+  .chips button.on::before { content: "✓ "; color: var(--accent); }
+  .hint { color: var(--muted); font-size: .82rem; margin: 0; text-align: center; }
+  .note { color: var(--muted); font-size: .8rem; margin: 0; }
+
+  /* feste Leiste unten */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 1.4rem 1rem calc(env(safe-area-inset-bottom) + .8rem); background: linear-gradient(to top, var(--bg) 62%, rgba(15, 20, 32, 0)); }
+  .bar .in { max-width: 34rem; margin: 0 auto; display: flex; gap: .6rem; }
+  .bar button { font-size: 1.1rem; padding: .95em 1em; min-height: 54px; border-radius: 16px; }
+  .bar .primary { flex: 1; box-shadow: 0 6px 24px rgba(255, 107, 61, .35); }
+  .bar .secondary { flex: 0 0 auto; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 6.2rem); transform: translate(-50%, 20px); background: #22304d; color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
-  <h1>📸 Dein Foto</h1>
+<div class="page">
+  <div class="top">
+    <h1>📸 Dein Foto</h1>
+    <div id="timer" class="timer hidden" role="timer"><span id="timerText"></span><i id="timerBar"></i></div>
+  </div>
 
-  <div id="loading"><div class="spinner"></div><p class="hint">Foto wird geladen …</p></div>
-  <div id="error" class="error hidden"></div>
+  <div id="loading">
+    <div class="skeleton"><div class="emoji">📸</div><div class="loadbar"><i id="loadBar"></i></div></div>
+    <p class="hint" style="margin-top:.8rem">Foto wird geladen …</p>
+  </div>
+
+  <div id="error" class="errorcard hidden">
+    <div class="emoji" id="errorEmoji">😕</div>
+    <h2 id="errorTitle"></h2>
+    <p id="errorText"></p>
+    <button id="reloadBtn" class="secondary">🔄 Neu laden</button>
+  </div>
 
   <div id="stage" class="hidden">
-    <canvas id="main"></canvas>
+    <div class="photo"><canvas id="main"></canvas></div>
     <p id="logoWarning" class="hint hidden" role="status">Das Logo konnte nicht geladen werden. Das Foto ist trotzdem vollständig, du kannst es ohne Logo speichern.</p>
-    <div id="formats" class="formats"></div>
-    <div id="filterTabs" class="tabs"></div>
-    <div id="filters" class="filters"></div>
-    <div class="actions">
-      <button id="logoBtn" class="secondary hidden"></button>
-      <button id="faceBtn" class="secondary hidden"></button>
-      <button id="frameBtn" class="secondary"></button>
-      <button id="typeBtn" class="secondary"></button>
+
+    <div class="panel">
+      <div class="label">Format</div>
+      <div id="formats" class="seg"></div>
+      <div class="label">Filter</div>
+      <div id="filterTabs" class="tabs"></div>
+      <div id="filters" class="filters"></div>
+      <div class="label">Extras</div>
+      <div class="chips">
+        <button id="logoBtn" class="hidden"></button>
+        <button id="faceBtn" class="hidden"></button>
+        <button id="frameBtn"></button>
+        <button id="typeBtn"></button>
+      </div>
+      <p id="typeNote" class="note hidden">PNG ist verlustfrei, die Datei wird aber deutlich größer (mehrere MB).</p>
     </div>
-    <div class="actions">
-      <button id="saveBtn">⬇️ Herunterladen</button>
-      <button id="shareBtn" class="secondary hidden">📤 Teilen / Sichern</button>
-    </div>
-    <p id="expiry" class="hint hidden"></p>
-    <p class="hint">Hochkant ist ein Ausschnitt des Querbilds, die Gesichter bleiben im Bild. Das Foto wird nur für kurze Zeit gespeichert und danach automatisch gelöscht.</p>
+
+    <p class="hint">Hochkant ist ein Ausschnitt des Querbilds, die Gesichter bleiben im Bild. Das Foto wird nur kurze Zeit gespeichert und danach automatisch gelöscht.</p>
   </div>
+</div>
+
+<div id="bar" class="bar hidden">
+  <div class="in">
+    <button id="saveBtn" class="primary">⬇️ Herunterladen</button>
+    <button id="shareBtn" class="secondary hidden">📤 Teilen</button>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
 <script>
@@ -67,7 +139,7 @@
   const FORMATS = [
     { id: "quer", label: "Quer", ratio: null },
     { id: "hochkant-3x4", label: "Hochkant 3:4", ratio: 3 / 4 },
-    { id: "hochkant-9x16", label: "Hochkant 9:16", ratio: 9 / 16 },
+    { id: "hochkant-9x16", label: "Story 9:16", ratio: 9 / 16 },
   ];
 
   // ---------- Logo-Overlay ----------
@@ -270,11 +342,27 @@
   }
 
   // ---------- Foto laden ----------
-  function showError(msg) {
+  // kind: "gone" (abgelaufen), "net" (Verbindung) oder "other"
+  function showError(msg, kind) {
     $("loading").classList.add("hidden");
     $("stage").classList.add("hidden");
-    $("error").textContent = msg;
+    $("bar").classList.add("hidden");
+    $("timer").classList.add("hidden");
+    $("errorEmoji").textContent = kind === "gone" ? "⌛" : kind === "net" ? "📡" : "😕";
+    $("errorTitle").textContent = kind === "gone" ? "Foto nicht mehr verfügbar" : kind === "net" ? "Keine Verbindung" : "Das hat nicht geklappt";
+    $("errorText").textContent = msg;
+    $("reloadBtn").classList.toggle("hidden", kind === "gone");
     $("error").classList.remove("hidden");
+  }
+  $("reloadBtn").addEventListener("click", () => location.reload());
+
+  let toastTimer;
+  function toast(text) {
+    const t = $("toast");
+    t.textContent = text;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 3500);
   }
 
   const params = new URLSearchParams(location.hash.replace(/^#/, ""));
@@ -284,7 +372,7 @@
   let serverUrl;
   try { serverUrl = new URL(server); } catch (e) { serverUrl = null; }
   if (!serverUrl || serverUrl.protocol !== "https:" || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
-    showError("Kein gültiger Foto-Link. Bitte den QR-Code erneut scannen.");
+    showError("Bitte den QR-Code am Stand noch einmal scannen.", "other");
     return;
   }
 
@@ -349,21 +437,26 @@
     }
     const lb = $("logoBtn");
     lb.classList.toggle("hidden", !logoFor(c.w, c.h));
-    lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
+    lb.textContent = "Logo";
+    lb.classList.toggle("on", logoOn);
     drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
     if (photo !== main) drawFrame(photo);
     const cb = $("faceBtn");
     cb.classList.toggle("hidden", !(faces.length && FORMATS[curFormat].ratio && (c.w < orig.width || c.h < orig.height)));
-    cb.textContent = faceCrop ? "👤 Gesichter im Bild: an" : "👤 Gesichter im Bild: aus";
+    cb.textContent = "Auf Gesichter zentrieren";
+    cb.classList.toggle("on", faceCrop);
     const fb = $("frameBtn");
     fb.classList.toggle("hidden", !frameAvailable());
-    fb.textContent = frameOn ? "🖼 Rand: an" : "🖼 Rand: aus";
+    fb.textContent = "Rand";
+    fb.classList.toggle("on", frameOn);
     [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
     [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
   }
 
   function typeLabel() {
-    $("typeBtn").textContent = fileType === "png" ? "📄 Dateityp: PNG (groß)" : "📄 Dateityp: JPEG (klein)";
+    $("typeBtn").textContent = "Als PNG speichern";
+    $("typeBtn").classList.toggle("on", fileType === "png");
+    $("typeNote").classList.toggle("hidden", fileType !== "png");
   }
   typeLabel();
   $("typeBtn").addEventListener("click", () => { fileType = fileType === "png" ? "jpeg" : "png"; typeLabel(); });
@@ -374,7 +467,13 @@
   function buildFormatButtons() {
     FORMATS.forEach((f, i) => {
       const b = document.createElement("button");
-      b.textContent = f.label;
+      const icon = document.createElement("b"); // kleines Rechteck im Seitenverhältnis des Formats
+      const r = f.ratio || 4 / 3;
+      icon.style.width = Math.round(r >= 1 ? 22 : 22 * r) + "px";
+      icon.style.height = Math.round(r >= 1 ? 22 / r : 22) + "px";
+      const text = document.createElement("span");
+      text.textContent = f.label;
+      b.append(icon, text);
       b.addEventListener("click", () => { curFormat = i; render(); });
       $("formats").appendChild(b);
     });
@@ -420,15 +519,21 @@
     window.__showFilterGroup = showGroup;
   }
 
-  // Hinweis, wie lange das Foto noch auf dem Laptop abrufbar ist
+  // Restzeit oben rechts: grün, ab 2 Minuten orange, ab 1 Minute rot und pulsierend
   function startExpiry(sec) {
-    const end = Date.now() + sec * 1000;
-    const el = $("expiry");
+    const start = Date.now(), total = Math.max(1, sec);
+    const end = start + sec * 1000;
+    const el = $("timer");
     const tick = () => {
-      const left = Math.round((end - Date.now()) / 1000);
+      const left = Math.max(0, Math.round((end - Date.now()) / 1000));
       el.classList.remove("hidden");
-      if (left > 0) el.textContent = "Noch ca. " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " Min. abrufbar. Bitte jetzt speichern.";
-      else el.textContent = "Die Abrufzeit ist abgelaufen. Dieses geladene Foto kannst du noch speichern, solange die Seite offen bleibt.";
+      el.classList.toggle("warn", left <= 120 && left > 60);
+      el.classList.toggle("crit", left <= 60);
+      $("timerBar").style.transform = "scaleX(" + Math.min(1, left / total) + ")";
+      if (left > 60) $("timerText").textContent = "⏱ noch " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      else if (left > 0) $("timerText").textContent = "⏱ Jetzt speichern! " + left + " s";
+      else $("timerText").textContent = "⏱ abgelaufen";
+      el.title = left > 0 ? "So lange ist das Foto noch auf dem Laptop abrufbar." : "Das bereits geladene Foto kannst du weiter speichern, solange diese Seite offen bleibt.";
     };
     tick();
     setInterval(tick, 1000);
@@ -438,6 +543,7 @@
   async function readWithProgress(res) {
     const total = parseInt(res.headers.get("Content-Length") || "", 10);
     const hint = document.querySelector("#loading .hint");
+    $("loadBar").style.width = "8%";
     if (!res.body || !res.body.getReader) return res.blob();
     const reader = res.body.getReader();
     const parts = [];
@@ -447,6 +553,7 @@
       if (done) break;
       parts.push(value);
       got += value.length;
+      if (total > 0) $("loadBar").style.width = Math.min(99, Math.round((got / total) * 100)) + "%";
       if (hint) {
         const kb = Math.round(got / 1024);
         hint.textContent = total > 0 ? "Foto wird geladen … " + Math.min(99, Math.round((got / total) * 100)) + " % (" + kb + " KB)" : "Foto wird geladen … " + kb + " KB";
@@ -465,8 +572,8 @@
         cache: "no-store",
         signal: ctrl.signal,
       });
-      if (res.status === 404) return showError("Dieses Foto gibt es nicht mehr (abgelaufen oder gelöscht).");
-      if (!res.ok) return showError("Foto konnte nicht geladen werden (Fehler " + res.status + ").");
+      if (res.status === 404) return showError("Die Fotos werden nach kurzer Zeit gelöscht. Komm gern wieder an den Stand für ein neues Foto!", "gone");
+      if (!res.ok) return showError("Das Foto konnte nicht geladen werden (Fehler " + res.status + ").", "other");
       blob = await readWithProgress(res);
       clearTimeout(timer);
       faces = (res.headers.get("X-Faces") || "").split(";").filter(Boolean).map((t) => {
@@ -477,8 +584,8 @@
       if (left >= 0) startExpiry(left);
     } catch (e) {
       return showError(e && e.name === "AbortError"
-        ? "Das Laden dauert zu lange (Verbindung zum Foto-Server zu langsam). Bitte Seite neu laden."
-        : "Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
+        ? "Das Laden dauert zu lange, die Verbindung ist zu langsam. Bitte noch einmal versuchen."
+        : "Der Foto-Server ist gerade nicht erreichbar. Bitte noch einmal versuchen.", "net");
     }
     const logosLoaded = await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
     $("logoWarning").classList.toggle("hidden", !logosLoaded.includes("fehler"));
@@ -494,8 +601,9 @@
       render();
       $("loading").classList.add("hidden");
       $("stage").classList.remove("hidden");
+      $("bar").classList.remove("hidden");
     };
-    img.onerror = () => showError("Das Foto konnte nicht angezeigt werden.");
+    img.onerror = () => showError("Das Foto konnte nicht angezeigt werden.", "other");
     img.src = url;
   }
 
@@ -513,6 +621,8 @@
     return "foto-" + FORMATS[curFormat].id + filter + noLogo + rand + (fileType === "png" ? ".png" : ".jpg");
   }
 
+  const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
   $("saveBtn").addEventListener("click", async () => {
     const blob = await currentBlob();
     const a = document.createElement("a");
@@ -522,6 +632,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(IOS ? "✓ Datei geladen. Zum Sichern in Fotos lieber „In Fotos sichern“ nutzen." : "✓ Gespeichert. Du findest das Foto in deinen Downloads.");
   });
 
   // Teilen-Menü (am Handy: "Bild sichern" / direkt in Fotos)
@@ -533,8 +644,17 @@
   $("shareBtn").addEventListener("click", async () => {
     const blob = await currentBlob();
     const file = new File([blob], fileName(), { type: blob.type || "image/jpeg" });
-    try { await navigator.share({ files: [file] }); } catch (e) { /* abgebrochen */ }
+    try { await navigator.share({ files: [file] }); toast("✓ Fertig"); } catch (e) { /* abgebrochen */ }
   });
+
+  // iPhone/iPad: Ein Download landet in „Dateien“. Besser ist das Teilen-Menü (Bild sichern = direkt in Fotos), deshalb dort zuerst.
+  if (IOS && !$("shareBtn").classList.contains("hidden")) {
+    $("shareBtn").className = "primary";
+    $("shareBtn").textContent = "📲 In Fotos sichern";
+    $("saveBtn").className = "secondary";
+    $("saveBtn").textContent = "⬇️ Datei";
+    $("bar").querySelector(".in").prepend($("shareBtn"));
+  }
 
   load();
 })();
