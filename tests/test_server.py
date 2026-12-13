@@ -42,16 +42,21 @@ def make_jpeg(w=1600, h=900):
     return buf.getvalue()
 
 
-class ServerTest(unittest.TestCase):
+class ServerBase(unittest.TestCase):
+    EXTRA_ARGS = []
+    PREPARE = None  # Funktion(datenordner), läuft vor dem Serverstart
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.port = free_port()
         cls.logfile = open(os.path.join(cls.tmp.name, "server.log"), "w+b")
-        env = dict(os.environ, FOTO_DATA_DIR=cls.tmp.name, PYTHONUNBUFFERED="1")
+        env = dict(os.environ, FOTO_DATA_DIR=cls.tmp.name, PYTHONUNBUFFERED="1", FOTO_NO_WATCHDOG="1")
+        if cls.PREPARE:
+            cls.PREPARE(cls.tmp.name)
         cls.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "run.py"), "--no-lan", "--no-browser", "--no-admin", "--no-install",
-             "--public-url", "https://test.invalid", "--port", str(cls.port), "--ttl", str(TTL_MIN), "--key", KEY],
+             "--public-url", "https://test.invalid", "--port", str(cls.port), "--ttl", str(TTL_MIN), "--key", KEY] + cls.EXTRA_ARGS,
             cwd=str(ROOT), env=env, stdout=cls.logfile, stderr=subprocess.STDOUT)
         for _ in range(100):
             try:
@@ -109,6 +114,8 @@ class ServerTest(unittest.TestCase):
     def remote_headers(self, key=REMOTE_KEY, **extra):
         return dict({"X-Key": key}, **extra)
 
+
+class ServerTest(ServerBase):
     # ---------- Tests ----------
     def test_upload_and_download(self):
         token = self.upload()
@@ -249,6 +256,142 @@ class ServerTest(unittest.TestCase):
     def test_photos_not_cached(self):
         token = self.upload()
         self.assertEqual(self.get("/img/" + token)[1]["cache-control"], "no-store")
+
+
+def sharp_and_blurry():
+    from PIL import Image, ImageDraw, ImageFilter
+    im = Image.new("RGB", (1600, 900), (200, 200, 200))
+    d = ImageDraw.Draw(im)
+    for i in range(0, 1600, 20):
+        d.rectangle((i, 0, i + 9, 900), fill=(20, 20, 20))
+    out = []
+    for img in (im.filter(ImageFilter.GaussianBlur(12)), im):
+        b = io.BytesIO()
+        img.save(b, "JPEG", quality=92)
+        out.append(b.getvalue())
+    return out  # [unscharf, scharf]
+
+
+def pack(frames):
+    return b"".join(len(f).to_bytes(4, "big") + f for f in frames)
+
+
+def prepare_profile(folder):
+    prof = Path(folder) / "profiles" / "test"
+    prof.mkdir(parents=True)
+    (prof / "profile.json").write_text(json.dumps({
+        "frame_text": "Testfest", "frame_tag": "#test", "consent_text": "Darf bleiben",
+        "links": [{"label": "Web", "url": "https://example.org"}], "ttl_minutes": 5}))
+
+
+class FeatureTest(ServerBase):
+    EXTRA_ARGS = ["--profile", "test", "--no-eye-retake"]
+    PREPARE = staticmethod(prepare_profile)
+
+    def test_burst_picks_sharpest(self):
+        blurry, sharp = sharp_and_blurry()
+        st, _, body = self.request("POST", "/upload", pack([blurry, sharp, blurry]), {"Content-Type": "application/octet-stream", "X-Burst": "1"})
+        self.assertEqual(st, 200, body)
+        token = json.loads(body)["token"]
+        meta = json.loads((Path(self.tmp.name) / "photos" / (token + ".meta")).read_text())
+        self.assertTrue(meta.get("sharp"), meta)
+        st, _, data = self.get("/img/" + token)
+        self.assertEqual(st, 200)
+
+    def test_profile_is_public_without_ttl(self):
+        st, _, body = self.get("/profile", {"X-Forwarded-For": "203.0.113.5"})
+        self.assertEqual(st, 200)
+        p = json.loads(body)
+        self.assertEqual(p["frame_text"], "Testfest")
+        self.assertNotIn("ttl_minutes", p)
+
+    def test_feedback_and_consent(self):
+        token = self.upload_one()
+        fwd = {"X-Forwarded-For": "203.0.113.5", "Content-Type": "application/json"}
+        st, _, _ = self.request("POST", "/feedback", json.dumps({"t": token, "v": 1}).encode(), fwd)
+        self.assertEqual(st, 200)
+        st, _, _ = self.request("POST", "/feedback", json.dumps({"t": token, "v": 5}).encode(), fwd)
+        self.assertEqual(st, 400)
+        st, _, _ = self.request("POST", "/feedback", json.dumps({"t": "A" * 22, "v": 1}).encode(), fwd)
+        self.assertEqual(st, 404)
+        st, _, _ = self.request("POST", "/consent", json.dumps({"t": token, "v": True}).encode(), fwd)
+        self.assertEqual(st, 200)
+        self.assertTrue((Path(self.tmp.name) / "consent" / (token + ".jpg")).is_file())
+        st, _, _ = self.request("POST", "/consent", json.dumps({"t": token, "v": False}).encode(), fwd)
+        self.assertEqual(st, 200)
+        self.assertFalse((Path(self.tmp.name) / "consent" / (token + ".jpg")).exists())
+
+    def upload_one(self):
+        st, _, body = self.request("POST", "/upload", make_jpeg(), {"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 200, body)
+        return json.loads(body)["token"]
+
+    def test_stats_in_remote_state(self):
+        self.upload_one()
+        st, _, body = self.get("/remote/state", {"X-Key": REMOTE_KEY})
+        self.assertEqual(st, 200)
+        state = json.loads(body)
+        self.assertGreaterEqual(state["stats"]["taken"], 1)
+        self.assertFalse(state["closed"])
+        self.assertFalse(state["pin_required"])
+
+
+class ClosedTest(ServerBase):
+    @staticmethod
+    def _closed_hours():
+        import datetime
+        t = datetime.datetime.now() + datetime.timedelta(hours=3)  # beginnt erst in 3 Stunden: jetzt geschlossen
+        e = t + datetime.timedelta(hours=1)
+        return t.strftime("%H:%M") + "-" + e.strftime("%H:%M")
+
+    EXTRA_ARGS = []
+    @classmethod
+    def setUpClass(cls):
+        cls.EXTRA_ARGS = ["--hours", cls._closed_hours()]
+        super().setUpClass()
+
+    def test_upload_blocked_when_closed(self):
+        st, _, _ = self.request("POST", "/upload", make_jpeg(), {"Content-Type": "image/jpeg"})
+        self.assertEqual(st, 423)
+        st, _, body = self.get("/status")
+        self.assertTrue(json.loads(body)["closed"])
+
+
+def prepare_pin(folder):
+    import hashlib
+    salt = "abcdef0123456789"
+    h = hashlib.pbkdf2_hmac("sha256", b"4711", salt.encode("ascii"), 100_000).hex()
+    (Path(folder) / ".camera-settings.json").write_text(json.dumps({"pin": {"salt": salt, "hash": h}}))
+
+
+class PinBase(ServerBase):
+    PREPARE = staticmethod(prepare_pin)
+
+    def delete(self, pin):
+        body = {"all": True}
+        if pin is not None:
+            body["pin"] = pin
+        return self.request("POST", "/remote/delete", json.dumps(body).encode(), {"X-Key": REMOTE_KEY, "Content-Type": "application/json"})[0]
+
+
+class PinTest(PinBase):
+    def test_pin_required_for_delete(self):
+        st, _, body = self.request("POST", "/upload", make_jpeg(), {"Content-Type": "image/jpeg"})
+        token = json.loads(body)["token"]
+        self.assertTrue(json.loads(self.get("/remote/state", {"X-Key": REMOTE_KEY})[2])["pin_required"])
+        self.assertEqual(self.delete(None), 401)
+        self.assertEqual(self.delete("0000"), 401)
+        self.assertEqual(self.get("/img/" + token)[0], 200)
+        self.assertEqual(self.delete("4711"), 200)
+        self.assertEqual(self.get("/img/" + token)[0], 404)
+
+
+class PinLockoutTest(PinBase):
+    def test_pin_lockout(self):
+        for _ in range(5):
+            self.delete("1111")
+        self.assertEqual(self.delete("4711"), 429)
+
 
 
 class SettingsTest(unittest.TestCase):

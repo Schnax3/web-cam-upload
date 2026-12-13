@@ -74,6 +74,26 @@
   .bar .secondary { flex: 0 0 auto; }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 6.2rem); transform: translate(-50%, 20px); background: #22304d; color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .photo .wrap { position: relative; display: inline-block; line-height: 0; max-width: 100%; touch-action: pan-y; }
+  .photo .wrap #main { touch-action: inherit; }
+  #cmp { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; clip-path: inset(0 50% 0 0); }
+  #cmpLine { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 6px rgba(0, 0, 0, .6); pointer-events: none; }
+  input[type=range] { width: 100%; accent-color: var(--accent); min-height: 32px; }
+  .row { display: flex; gap: .6rem; align-items: center; }
+  .row label { flex: 0 0 5.4rem; font-size: .85rem; color: var(--muted); }
+  .row.wrap2 { flex-wrap: wrap; }
+  .mini { background: #0f1420; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: .5em .9em; min-height: 40px; font-size: .88rem; font-weight: 600; }
+  .mini[aria-pressed=true] { border-color: var(--accent); }
+  .compare-labels { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: -.2rem; }
+  .check { display: flex; gap: .7rem; align-items: flex-start; font-size: .9rem; line-height: 1.35; }
+  .check input { width: 1.4rem; height: 1.4rem; flex: 0 0 auto; margin-top: .1rem; accent-color: var(--accent); }
+  .linklist { display: flex; flex-direction: column; gap: .4rem; }
+  .linklist a { display: block; background: #0f1420; border: 1px solid var(--line); border-radius: 12px; padding: .7em 1em; color: var(--text); text-decoration: none; font-weight: 600; }
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
+  .top .right { display: flex; align-items: center; gap: .5rem; }
+  #bigBtn { background: #2b3550; padding: .3em .7em; border-radius: 999px; font-size: .85rem; min-height: 32px; }
+  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  html.big { font-size: 120%; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -81,7 +101,10 @@
 <div class="page">
   <div class="top">
     <h1>📸 Dein Foto</h1>
-    <div id="timer" class="timer hidden" role="timer"><span id="timerText"></span><i id="timerBar"></i></div>
+    <div class="right">
+      <div id="timer" class="timer hidden" role="timer"><span id="timerText"></span><i id="timerBar"></i></div>
+      <button id="bigBtn" aria-pressed="false" aria-label="Große Schrift">A+</button>
+    </div>
   </div>
 
   <div id="loading">
@@ -97,24 +120,45 @@
   </div>
 
   <div id="stage" class="hidden">
-    <div class="photo"><canvas id="main"></canvas></div>
+    <div class="photo"><div class="wrap" id="wrap"><canvas id="main" role="img" aria-label="Dein Foto. Ziehen verschiebt den Ausschnitt, zwei Finger zoomen, seitlich wischen wechselt den Filter." tabindex="0"></canvas><canvas id="cmp" class="hidden" aria-hidden="true"></canvas><div id="cmpLine" class="hidden" aria-hidden="true"></div></div></div>
+    <div id="cmpBox" class="hidden"><input id="cmpRange" type="range" min="0" max="100" value="50" aria-label="Regler Vorher und Nachher"><div class="compare-labels" aria-hidden="true"><span>Vorher</span><span>Nachher</span></div></div>
     <p id="logoWarning" class="hint hidden" role="status">Das Logo konnte nicht geladen werden. Das Foto ist trotzdem vollständig, du kannst es ohne Logo speichern.</p>
 
     <div class="panel">
       <div class="label">Format</div>
       <div id="formats" class="seg"></div>
       <div class="label">Filter</div>
-      <div id="filterTabs" class="tabs"></div>
+      <div id="filterTabs" class="tabs" role="tablist" aria-label="Filtergruppen"></div>
       <div id="filters" class="filters"></div>
+      <div class="label">Anpassen</div>
+      <div class="row"><label for="briRange">Helligkeit</label><input id="briRange" type="range" min="-50" max="50" value="0"></div>
+      <div class="row"><label for="conRange">Kontrast</label><input id="conRange" type="range" min="-50" max="50" value="0"></div>
+      <div class="row wrap2">
+        <button id="zoomOut" class="mini" aria-label="Verkleinern">🔍 −</button>
+        <button id="zoomIn" class="mini" aria-label="Vergrößern">🔍 +</button>
+        <button id="resetBtn" class="mini">↺ Zurücksetzen</button>
+      </div>
+      <p class="note">Foto mit dem Finger verschieben, mit zwei Fingern zoomen. Im Querformat wechselt seitliches Wischen den Filter.</p>
       <div class="label">Extras</div>
       <div class="chips">
         <button id="logoBtn" class="hidden"></button>
         <button id="faceBtn" class="hidden"></button>
         <button id="frameBtn"></button>
+        <button id="cmpBtn"></button>
         <button id="typeBtn"></button>
       </div>
       <p id="typeNote" class="note hidden">PNG ist verlustfrei, die Datei wird aber deutlich größer (mehrere MB).</p>
     </div>
+
+    <div id="fb" class="panel hidden">
+      <div class="label">Wie war's?</div>
+      <div class="row"><button id="fbUp" class="mini" aria-label="Hat mir gefallen">👍</button><button id="fbDown" class="mini" aria-label="Hat mir nicht gefallen">👎</button><span id="fbNote" class="note" role="status"></span></div>
+    </div>
+    <div id="consent" class="panel hidden">
+      <label class="check"><input type="checkbox" id="consentBox"><span id="consentText"></span></label>
+      <p class="note">Ein Widerruf ist hier nur möglich, solange das Foto noch abrufbar ist (Zeit oben rechts). Sonst bitte am Stand melden.</p>
+    </div>
+    <div id="links" class="panel hidden"><div class="label">Mehr zur Aktion</div><div id="linkList" class="linklist"></div></div>
 
     <p class="hint">Hochkant ist ein Ausschnitt des Querbilds, die Gesichter bleiben im Bild. Das Foto wird nur kurze Zeit gespeichert und danach automatisch gelöscht.</p>
   </div>
@@ -126,6 +170,7 @@
     <button id="shareBtn" class="secondary hidden">📤 Teilen</button>
   </div>
 </div>
+<canvas id="confetti" aria-hidden="true"></canvas>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
@@ -383,83 +428,236 @@
 
   // ---------- Rand und Beschriftung (wie bei Sofortbildern) ----------
   // Text und Datum sind fest eingebaut (Text: FRAME_TEXT in config.js), Besucher können den Rand nur an- oder ausschalten.
-  const CFG = window.CONFIG || {};
+  const CFG = Object.assign({}, window.CONFIG || {});
   let frameOn = !!CFG.FRAME_DEFAULT;
   const frameLines = () => {
     const lines = [];
-    if (CFG.FRAME_TEXT) lines.push(String(CFG.FRAME_TEXT));
-    if (CFG.FRAME_DATE !== false) lines.push(new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }));
-    return lines;
+    if (CFG.FRAME_TEXT) lines.push({ t: String(CFG.FRAME_TEXT), c: "#2a2a2a" });
+    if (CFG.FRAME_TAG) lines.push({ t: String(CFG.FRAME_TAG), c: "#b4532a" });
+    if (CFG.FRAME_DATE !== false) lines.push({ t: new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }), c: "#6b6b6b" });
+    return lines.slice(0, 3);
   };
-  const frameAvailable = () => !!CFG.FRAME_TEXT || CFG.FRAME_DATE !== false || CFG.FRAME_PLAIN === true;
+  const frameAvailable = () => !!CFG.FRAME_TEXT || !!CFG.FRAME_TAG || CFG.FRAME_DATE !== false || CFG.FRAME_PLAIN === true;
 
-  function drawFrame(photo) {
+  function drawFrame(photo, target) {
     const w = photo.width, h = photo.height, u = Math.min(w, h);
     const lines = frameLines();
+    const n = lines.length;
     const side = Math.round(u * 0.05);
-    const bottom = lines.length ? Math.round(u * (lines.length > 1 ? 0.2 : 0.15)) : side;
-    main.width = w + 2 * side;
-    main.height = h + side + bottom;
-    const ctx = main.getContext("2d");
+    const bottom = n ? Math.round(u * [0.15, 0.2, 0.26][n - 1]) : side;
+    target.width = w + 2 * side;
+    target.height = h + side + bottom;
+    const ctx = target.getContext("2d");
     ctx.fillStyle = "#fbfaf6";
-    ctx.fillRect(0, 0, main.width, main.height);
+    ctx.fillRect(0, 0, target.width, target.height);
     ctx.drawImage(photo, side, side);
-    if (!lines.length) return;
+    if (!n) return;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const family = '"Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Sans MS", cursive, sans-serif';
-    const cx = main.width / 2, zone = bottom + side * 0.2; // Textbereich unter dem Foto
+    const cx = target.width / 2;
     const top = h + side;
-    const sizes = lines.length > 1 ? [u * 0.062, u * 0.04] : [u * 0.07];
-    const ys = lines.length > 1 ? [top + bottom * 0.36, top + bottom * 0.74] : [top + bottom * 0.5];
-    lines.forEach((t, i) => {
-      ctx.font = Math.round(sizes[i]) + "px " + family;
-      ctx.fillStyle = i === 0 ? "#2a2a2a" : "#6b6b6b";
+    const sizes = [[0.07], [0.062, 0.04], [0.058, 0.044, 0.038]][n - 1].map((f) => f * u);
+    const ys = [[0.5], [0.36, 0.74], [0.25, 0.55, 0.82]][n - 1].map((f) => top + bottom * f);
+    lines.forEach((line, i) => {
       let size = sizes[i];
-      while (ctx.measureText(t).width > main.width - 2 * side && size > 8) { size *= 0.92; ctx.font = Math.round(size) + "px " + family; }
-      ctx.fillText(t, cx, ys[i]);
+      ctx.font = Math.round(size) + "px " + family;
+      ctx.fillStyle = line.c;
+      while (ctx.measureText(line.t).width > target.width - 2 * side && size > 8) { size *= 0.92; ctx.font = Math.round(size) + "px " + family; }
+      ctx.fillText(line.t, cx, ys[i]);
     });
   }
 
   let photoDims = { w: 0, h: 0 }; // Größe des Fotos ohne Rand (bestimmt, ob das Quer- oder Hochkant-Logo gilt)
 
-  function render() {
-    const c = cropRect(orig.width, orig.height, FORMATS[curFormat].ratio);
-    // Foto (Ausschnitt, Filter, Logo) erst in einer Arbeitsfläche aufbauen, der Rand kommt außen herum
-    photoDims = { w: c.w, h: c.h };
-    const photo = frameOn && frameAvailable() ? document.createElement("canvas") : main;
+  // Anpassungen (Helligkeit/Kontrast) und Ausschnitt (Zoom/Verschieben) des Besuchers
+  const adj = { b: 0, c: 0 };
+  const view = { zoom: 1, px: 0, py: 0 }; // px/py: Verschiebung in Pixeln des Originals gegenüber dem Standard-Ausschnitt
+  let compare = false;
+  let canPan = false;
+  const filterCache = { key: "", canvas: null };
+
+  // Ausschnitt = Standard-Ausschnitt (Format, Gesichter) verkleinert um den Zoom und verschoben, immer innerhalb des Fotos
+  function viewCrop() {
+    const base = cropRect(orig.width, orig.height, FORMATS[curFormat].ratio);
+    const cw = Math.max(16, Math.round(base.w / view.zoom)), ch = Math.max(16, Math.round(base.h / view.zoom));
+    const mx = base.x + base.w / 2 + view.px, my = base.y + base.h / 2 + view.py;
+    const x = Math.round(Math.min(orig.width - cw, Math.max(0, mx - cw / 2)));
+    const y = Math.round(Math.min(orig.height - ch, Math.max(0, my - ch / 2)));
+    view.px = x + cw / 2 - (base.x + base.w / 2);
+    view.py = y + ch / 2 - (base.y + base.h / 2);
+    canPan = view.zoom > 1.001 || base.w < orig.width || base.h < orig.height;
+    return { x: x, y: y, w: cw, h: ch };
+  }
+
+  // Ausschnitt mit Filter (der letzte wird zwischengespeichert, damit Regler schnell bleiben)
+  function filteredPhoto(c) {
+    const key = [curFilter, c.x, c.y, c.w, c.h].join();
+    if (filterCache.key === key) return filterCache.canvas;
+    const cv = document.createElement("canvas");
+    cv.width = c.w;
+    cv.height = c.h;
+    const ctx = cv.getContext("2d");
+    ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
+    if (FILTERS[curFilter].name !== "Original") ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
+    filterCache.key = key;
+    filterCache.canvas = cv;
+    return cv;
+  }
+
+  function applyAdjust(ctx, w, h) {
+    const f = 1 + adj.c / 100, off = adj.b * 1.28;
+    const lut = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) lut[v] = (v - 128) * f + 128 + off;
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  // Foto (Ausschnitt, Filter, Anpassung, Logo) zeichnen und auf target ausgeben, bei Bedarf mit Rand. filtered=false: Original-Ansicht (Vorher)
+  function compose(target, filtered, c) {
+    const photo = document.createElement("canvas");
     photo.width = c.w;
     photo.height = c.h;
     const ctx = photo.getContext("2d");
-    ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
-    if (FILTERS[curFilter].name !== "Original") {
-      ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
+    if (filtered) {
+      ctx.drawImage(filteredPhoto(c), 0, 0);
+      if (adj.b || adj.c) applyAdjust(ctx, c.w, c.h);
+    } else {
+      ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
     }
+    drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
+    if (frameOn && frameAvailable()) drawFrame(photo, target);
+    else {
+      target.width = c.w;
+      target.height = c.h;
+      target.getContext("2d").drawImage(photo, 0, 0);
+    }
+  }
+
+  function updateCmp() {
+    const pos = parseInt($("cmpRange").value, 10);
+    $("cmp").style.clipPath = "inset(0 " + (100 - pos) + "% 0 0)";
+    $("cmpLine").style.left = pos + "%";
+  }
+
+  const setPressed = (el, on) => { el.classList.toggle("on", on); el.setAttribute("aria-pressed", on ? "true" : "false"); };
+
+  function render() {
+    const c = viewCrop();
+    photoDims = { w: c.w, h: c.h }; // bestimmt, ob das Quer- oder Hochkant-Logo gilt
+    compose(main, true, c);
+    $("cmp").classList.toggle("hidden", !compare);
+    $("cmpLine").classList.toggle("hidden", !compare);
+    $("cmpBox").classList.toggle("hidden", !compare);
+    if (compare) { compose($("cmp"), false, c); updateCmp(); }
+    $("wrap").style.touchAction = canPan ? "none" : "pan-y";
     const lb = $("logoBtn");
     lb.classList.toggle("hidden", !logoFor(c.w, c.h));
     lb.textContent = "Logo";
-    lb.classList.toggle("on", logoOn);
-    drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
-    if (photo !== main) drawFrame(photo);
+    setPressed(lb, logoOn);
     const cb = $("faceBtn");
     cb.classList.toggle("hidden", !(faces.length && FORMATS[curFormat].ratio && (c.w < orig.width || c.h < orig.height)));
     cb.textContent = "Auf Gesichter zentrieren";
-    cb.classList.toggle("on", faceCrop);
+    setPressed(cb, faceCrop);
     const fb = $("frameBtn");
     fb.classList.toggle("hidden", !frameAvailable());
     fb.textContent = "Rand";
-    fb.classList.toggle("on", frameOn);
-    [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
-    [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
+    setPressed(fb, frameOn);
+    $("cmpBtn").textContent = "Vorher/Nachher";
+    setPressed($("cmpBtn"), compare);
+    [...$("filters").children].forEach((b, i) => { b.classList.toggle("active", i === curFilter); b.setAttribute("aria-pressed", i === curFilter ? "true" : "false"); });
+    [...$("formats").children].forEach((b, i) => { b.classList.toggle("active", i === curFormat); b.setAttribute("aria-pressed", i === curFormat ? "true" : "false"); });
   }
+
+  let raf = 0;
+  function schedule() {
+    if (raf) return;
+    raf = requestAnimationFrame(() => { raf = 0; render(); });
+  }
+
+  function resetView() { view.zoom = 1; view.px = 0; view.py = 0; }
+  function zoomBy(f) { view.zoom = Math.min(6, Math.max(1, view.zoom * f)); schedule(); }
+  function changeFilter(dir) {
+    curFilter = (curFilter + dir + FILTERS.length) % FILTERS.length;
+    if (window.__showFilterGroup) window.__showFilterGroup(FILTERS[curFilter].group);
+    toast("Filter: " + FILTERS[curFilter].name);
+    schedule();
+  }
+
+  // Ziehen = verschieben, zwei Finger / Mausrad = zoomen, im Querformat ohne Zoom: seitlich wischen = Filter wechseln
+  (function gestures() {
+    const wrap = $("wrap"), ptrs = new Map();
+    let total = { x: 0, y: 0 }, pinch = 0, swipeCandidate = false;
+    const dist = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    wrap.addEventListener("pointerdown", (e) => {
+      try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (ptrs.size === 1) { total = { x: 0, y: 0 }; swipeCandidate = !canPan; }
+      if (ptrs.size === 2) { pinch = dist(); swipeCandidate = false; }
+    });
+    wrap.addEventListener("pointermove", (e) => {
+      const p = ptrs.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      if (ptrs.size === 2) {
+        const d = dist();
+        if (pinch > 0 && d > 0) zoomBy(d / pinch);
+        pinch = d;
+      } else if (ptrs.size === 1) {
+        total.x += dx; total.y += dy;
+        if (canPan) {
+          const k = main.width / Math.max(1, main.clientWidth); // Pixel des Fotos pro Bildschirm-Pixel
+          view.px -= dx * k; view.py -= dy * k;
+          schedule();
+        }
+      }
+    });
+    const end = (e) => {
+      if (!ptrs.has(e.pointerId)) return;
+      ptrs.delete(e.pointerId);
+      if (ptrs.size === 0 && e.type === "pointerup" && swipeCandidate && Math.abs(total.x) > 50 && Math.abs(total.x) > 1.5 * Math.abs(total.y)) changeFilter(total.x < 0 ? 1 : -1);
+      if (ptrs.size < 2) pinch = 0;
+    };
+    wrap.addEventListener("pointerup", end);
+    wrap.addEventListener("pointercancel", end);
+    wrap.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+    main.addEventListener("keydown", (e) => {
+      const step = Math.max(10, main.width * 0.05);
+      if (e.key === "+" || e.key === "=") zoomBy(1.2);
+      else if (e.key === "-") zoomBy(1 / 1.2);
+      else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const dir = e.key === "ArrowLeft" ? -1 : 1;
+        if (canPan) { view.px += dir * step; schedule(); } else changeFilter(dir);
+      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && canPan) { view.py += (e.key === "ArrowUp" ? -1 : 1) * step; schedule(); }
+      else return;
+      e.preventDefault();
+    });
+  })();
+
+  $("zoomIn").addEventListener("click", () => zoomBy(1.25));
+  $("zoomOut").addEventListener("click", () => zoomBy(1 / 1.25));
+  $("resetBtn").addEventListener("click", () => {
+    adj.b = adj.c = 0;
+    $("briRange").value = $("conRange").value = 0;
+    resetView();
+    render();
+  });
+  $("briRange").addEventListener("input", () => { adj.b = parseInt($("briRange").value, 10); schedule(); });
+  $("conRange").addEventListener("input", () => { adj.c = parseInt($("conRange").value, 10); schedule(); });
+  $("cmpBtn").addEventListener("click", () => { compare = !compare; render(); });
+  $("cmpRange").addEventListener("input", updateCmp);
 
   function typeLabel() {
     $("typeBtn").textContent = "Als PNG speichern";
     $("typeBtn").classList.toggle("on", fileType === "png");
+    $("typeBtn").setAttribute("aria-pressed", fileType === "png" ? "true" : "false");
     $("typeNote").classList.toggle("hidden", fileType !== "png");
   }
   typeLabel();
   $("typeBtn").addEventListener("click", () => { fileType = fileType === "png" ? "jpeg" : "png"; typeLabel(); });
+  $("typeBtn").setAttribute("aria-pressed", "false");
   $("logoBtn").addEventListener("click", () => { logoOn = !logoOn; render(); });
   $("faceBtn").addEventListener("click", () => { faceCrop = !faceCrop; render(); });
   $("frameBtn").addEventListener("click", () => { frameOn = !frameOn; render(); });
@@ -474,7 +672,7 @@
       const text = document.createElement("span");
       text.textContent = f.label;
       b.append(icon, text);
-      b.addEventListener("click", () => { curFormat = i; render(); });
+      b.addEventListener("click", () => { curFormat = i; resetView(); render(); });
       $("formats").appendChild(b);
     });
   }
@@ -496,6 +694,8 @@
       const label = document.createElement("span");
       label.textContent = f.name;
       btn.append(c, label);
+      c.setAttribute("aria-hidden", "true");
+      btn.setAttribute("aria-label", "Filter " + f.name);
       btn.dataset.group = f.group;
       btn.addEventListener("click", () => { curFilter = i; render(); });
       $("filters").appendChild(btn);
@@ -506,12 +706,13 @@
     const showGroup = (g) => {
       shown = g;
       [...$("filters").children].forEach((b) => b.classList.toggle("hidden", b.dataset.group !== g));
-      [...$("filterTabs").children].forEach((b) => b.classList.toggle("active", b.dataset.group === g));
+      [...$("filterTabs").children].forEach((b) => { b.classList.toggle("active", b.dataset.group === g); b.setAttribute("aria-selected", b.dataset.group === g ? "true" : "false"); });
     };
     groups.forEach((g) => {
       const tab = document.createElement("button");
       tab.textContent = g;
       tab.dataset.group = g;
+      tab.setAttribute("role", "tab");
       tab.addEventListener("click", () => showGroup(g));
       $("filterTabs").appendChild(tab);
     });
@@ -533,6 +734,7 @@
       if (left > 60) $("timerText").textContent = "⏱ noch " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
       else if (left > 0) $("timerText").textContent = "⏱ Jetzt speichern! " + left + " s";
       else $("timerText").textContent = "⏱ abgelaufen";
+      el.setAttribute("aria-label", left > 0 ? "Noch " + Math.floor(left / 60) + " Minuten und " + (left % 60) + " Sekunden zum Abholen" : "Abholzeit abgelaufen");
       el.title = left > 0 ? "So lange ist das Foto noch auf dem Laptop abrufbar." : "Das bereits geladene Foto kannst du weiter speichern, solange diese Seite offen bleibt.";
     };
     tick();
@@ -562,6 +764,120 @@
     return new Blob(parts, { type: res.headers.get("Content-Type") || "image/jpeg" }); // JPEG oder WebP, der Browser entpackt beides
   }
 
+  // Profil der Veranstaltung (Text, Links, Einverständnis …) vom Server; ohne Antwort gelten die Werte aus config.js
+  async function loadProfile() {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 5000);
+      let res;
+      try { res = await fetch(serverUrl.origin + "/profile", { headers: { "ngrok-skip-browser-warning": "1" }, signal: ctrl.signal }); }
+      finally { clearTimeout(timer); }
+      if (!res.ok) return;
+      const p = await res.json();
+      if (typeof p.frame_text === "string") CFG.FRAME_TEXT = p.frame_text;
+      if (typeof p.frame_tag === "string") CFG.FRAME_TAG = p.frame_tag;
+      if (typeof p.frame_date === "boolean") CFG.FRAME_DATE = p.frame_date;
+      if (typeof p.consent_text === "string") CFG.CONSENT_TEXT = p.consent_text;
+      if (typeof p.feedback === "boolean") CFG.FEEDBACK = p.feedback;
+      if (Array.isArray(p.links)) CFG.LINKS = p.links;
+    } catch (e) { /* kein Profil: Standardwerte */ }
+  }
+
+  async function postJson(path, body) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const res = await fetch(serverUrl.origin + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "ngrok-skip-browser-warning": "1" },
+        body: JSON.stringify(body),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  // Feedback, Links und Einverständnis unter dem Foto
+  function setupExtras() {
+    if (CFG.FEEDBACK !== false) {
+      $("fb").classList.remove("hidden");
+      const vote = async (v) => {
+        $("fbUp").disabled = $("fbDown").disabled = true;
+        try { await postJson("/feedback", { t: token, v: v }); $("fbNote").textContent = "Danke für dein Feedback!"; }
+        catch (e) { $("fbUp").disabled = $("fbDown").disabled = false; toast("Feedback konnte nicht gesendet werden."); }
+      };
+      $("fbUp").addEventListener("click", () => vote(1));
+      $("fbDown").addEventListener("click", () => vote(-1));
+    }
+    const links = (Array.isArray(CFG.LINKS) ? CFG.LINKS : []).filter((l) => l && typeof l.label === "string" && /^https?:\/\//i.test(String(l.url))).slice(0, 5);
+    if (links.length) {
+      links.forEach((l) => {
+        const a = document.createElement("a");
+        a.href = l.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = l.label;
+        $("linkList").appendChild(a);
+      });
+      $("links").classList.remove("hidden");
+    }
+    if (CFG.CONSENT_TEXT) {
+      $("consentText").textContent = CFG.CONSENT_TEXT;
+      $("consent").classList.remove("hidden");
+      $("consentBox").addEventListener("change", async () => {
+        const want = $("consentBox").checked;
+        $("consentBox").disabled = true;
+        try { await postJson("/consent", { t: token, v: want }); toast(want ? "✓ Danke, wir dürfen das Foto behalten." : "✓ Die Kopie wurde gelöscht."); }
+        catch (e) { $("consentBox").checked = !want; toast("Das hat nicht geklappt, bitte später noch einmal versuchen."); }
+        $("consentBox").disabled = false;
+      });
+    }
+  }
+
+  // Konfetti und kurzes Vibrieren nach dem Speichern
+  function celebrate() {
+    try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const cv = $("confetti"), ctx = cv.getContext("2d");
+    cv.width = innerWidth;
+    cv.height = innerHeight;
+    const colors = ["#ff6b3d", "#3ddc97", "#ffd166", "#4cc9f0", "#f72585"];
+    const parts = Array.from({ length: 80 }, () => ({
+      x: innerWidth / 2 + (Math.random() - 0.5) * 120, y: innerHeight * 0.8,
+      vx: (Math.random() - 0.5) * 12, vy: -9 - Math.random() * 9,
+      r: 3 + Math.random() * 4, c: colors[Math.floor(Math.random() * colors.length)], a: Math.random() * 6,
+    }));
+    const t0 = performance.now();
+    (function step(now) {
+      const t = now - t0;
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      if (t > 1800) return;
+      ctx.globalAlpha = Math.min(1, (1800 - t) / 500);
+      parts.forEach((p) => {
+        p.vy += 0.35; p.x += p.vx; p.y += p.vy; p.a += 0.2;
+        ctx.fillStyle = p.c;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.a);
+        ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+        ctx.restore();
+      });
+      requestAnimationFrame(step);
+    })(t0);
+  }
+
+  // Große Schrift (merkt sich die Wahl, falls der Browser das erlaubt)
+  (function bigText() {
+    const apply = (on) => { document.documentElement.classList.toggle("big", on); $("bigBtn").setAttribute("aria-pressed", on ? "true" : "false"); };
+    try { apply(localStorage.getItem("wcu-big") === "1"); } catch (e) {}
+    $("bigBtn").addEventListener("click", () => {
+      const on = !document.documentElement.classList.contains("big");
+      apply(on);
+      try { localStorage.setItem("wcu-big", on ? "1" : "0"); } catch (e) {}
+    });
+  })();
+
   async function load() {
     let blob;
     try {
@@ -587,7 +903,7 @@
         ? "Das Laden dauert zu lange, die Verbindung ist zu langsam. Bitte noch einmal versuchen."
         : "Der Foto-Server ist gerade nicht erreichbar. Bitte noch einmal versuchen.", "net");
     }
-    const logosLoaded = await Promise.all([loadLogo("quer"), loadLogo("hochkant")]);
+    const [logosLoaded] = await Promise.all([Promise.all([loadLogo("quer"), loadLogo("hochkant")]), loadProfile()]);
     $("logoWarning").classList.toggle("hidden", !logosLoaded.includes("fehler"));
     const url = URL.createObjectURL(blob);
     const img = new Image();
@@ -597,6 +913,7 @@
       orig.getContext("2d").drawImage(img, 0, 0);
       URL.revokeObjectURL(url);
       buildFormatButtons();
+      setupExtras();
       buildFilterStrip();
       render();
       $("loading").classList.add("hidden");
@@ -632,6 +949,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    celebrate();
     toast(IOS ? "✓ Datei geladen. Zum Sichern in Fotos lieber „In Fotos sichern“ nutzen." : "✓ Gespeichert. Du findest das Foto in deinen Downloads.");
   });
 
@@ -644,7 +962,7 @@
   $("shareBtn").addEventListener("click", async () => {
     const blob = await currentBlob();
     const file = new File([blob], fileName(), { type: blob.type || "image/jpeg" });
-    try { await navigator.share({ files: [file] }); toast("✓ Fertig"); } catch (e) { /* abgebrochen */ }
+    try { await navigator.share({ files: [file] }); celebrate(); toast("✓ Fertig"); } catch (e) { /* abgebrochen */ }
   });
 
   // iPhone/iPad: Ein Download landet in „Dateien“. Besser ist das Teilen-Menü (Bild sichern = direkt in Fotos), deshalb dort zuerst.
@@ -656,6 +974,7 @@
     $("bar").querySelector(".in").prepend($("shareBtn"));
   }
 
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   load();
 })();
 </script>

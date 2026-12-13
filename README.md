@@ -448,3 +448,32 @@ Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Han
 ## Automatische Tests
 
 `python tests/test_server.py` startet den Server mit eigenem, temporärem Datenordner (kein Tunnel, kein Fenster) und prüft Upload, Abruf (WebP-Kopie), Rechte bei Anfragen von außen, Ablauf nach der Aufbewahrungszeit, Löschen, Fernsteuerung, Logo-Caching und den Funk-Auslöser. Dauert etwa 12 Sekunden. Nach Änderungen am Server einmal laufen lassen. Die Logo-Dateien (`logo-*.svg`) werden dabei nur vorübergehend angelegt, falls sie fehlen.
+
+## Weitere Funktionen
+
+**Bessere Fotos**
+- Serienbild: Das Handy nimmt `BURST` (config.js, Standard 3) Bilder auf, der Server wählt das schärfste. Ist in der Kamera-Hardware kein Zoom/Autofokus nötig, kostet das nur etwa eine halbe Sekunde.
+- Augen-Check: Sind in allen Bildern Augen geschlossen, fordert der Server eine Wiederholung an. Mit Haar-Cascades ist das **nicht zuverlässig** (Brillen, Seitenansicht). Abschalten mit `--no-eye-retake`.
+- Unscharf-Warnung im Admin-Fenster und auf der Fernsteuerung (Spalte „Hinweis“).
+- Verbindungsabbruch am Handy: Fotos kommen in eine Warteschlange und werden automatisch nachgesendet (älter als 3 Minuten werden verworfen).
+- Gesichtserkennung braucht OpenCV 4 (`opencv-python-headless<5`), `--no-faces` schaltet sie ab.
+
+**Abholseite (foto.html)**
+- Helligkeit/Kontrast, Zoom und Verschieben (Ziehen, zwei Finger, Mausrad, Tastatur), seitliches Wischen wechselt den Filter, Vorher/Nachher-Regler.
+- Konfetti und Vibration nach dem Speichern (nicht bei „Bewegung reduzieren“), 👍/👎-Feedback, Links, Hashtag im Rand, große Schrift (A+), Tastatur- und Screenreader-Bedienung.
+- `sw.js` (Service Worker): Seite funktioniert bei kurzem Verbindungsabbruch weiter. Foto, Logos und Profil werden **nur im Browser des Besuchers** bis zu 15 Minuten zwischengespeichert (ein Foto nur bis zum Ablauf der Server-Frist).
+
+**Betrieb**
+- Laptop und Handy bleiben wach (`--no-keep-awake` zum Abschalten). Windows, macOS und Linux (systemd-inhibit) sind vorgesehen, getestet ist nur Linux nicht einmal vollständig.
+- Lösch-PIN (Admin-Fenster → Einstellungen), nach 5 Fehlversuchen 60 s gesperrt. Gilt für Admin-Fenster und Fernsteuerung.
+- Öffnungszeiten (`--hours 10:00-17:00` oder Einstellungen): Außerhalb werden keine Fotos angenommen, beim Schließen werden alle Fotos gelöscht.
+- Watchdog: `run.py` startet den Server nach einem Absturz neu (nach mehr als 5 Abstürzen in 10 Minuten gibt er auf). `FOTO_NO_WATCHDOG=1` schaltet ihn ab.
+- „📦 Protokoll exportieren“ erzeugt ein ZIP mit Log und Statistik.
+
+**Veranstaltung**
+- Zähler: Die „Wartenummer“ ist ein Tageszähler („📸 N heute“) plus Statistik (abgeholt, 👍/👎, Einverständnisse), keine Warteschlange.
+- „🏆 Foto des Tages“ im Admin-Fenster: Foto aus den Einverständnissen wählen.
+- Einverständnis: Nur sichtbar, wenn das Profil einen `consent_text` hat. Dann wird bei Zustimmung eine Kopie in `consent/` abgelegt. Den Text bitte rechtlich prüfen (Datenschutz). Widerruf geht nur, solange das Foto noch abrufbar ist.
+- Profile: `profiles/<Name>/profile.json` (Beispiel: `profiles/beispiel`) mit `frame_text`, `frame_tag`, `frame_date`, `feedback`, `consent_text`, `ttl_minutes`, `links` und optional `logo-quer.svg` / `logo-hochkant.svg`. Auswahl im Admin-Fenster oder mit `--profile Name`.
+
+**Nicht getestet:** echtes Handy, Windows, echter Tunnel, Qualität der Augenerkennung, Service Worker im echten Browser.

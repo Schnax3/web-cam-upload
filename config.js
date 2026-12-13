@@ -20,6 +20,11 @@ window.CONFIG = {
   // "contain" = zeigt das ganze Bild genau wie im Foto, mit schwarzen Balken
   VIEW_FIT: "cover",
 
+  // Serienbild: so viele Bilder werden bei jedem Auslösen kurz hintereinander aufgenommen, der Server wählt das
+  // schärfste (und eines mit offenen Augen). 1 = aus. Mehr Bilder = etwas längere Aufnahme.
+  BURST: 3,
+  BURST_GAP_MS: 150,     // Pause zwischen den Bildern einer Serie
+
   // Rand um das Foto (wie bei Sofortbildern), Besucher können ihn auf der Foto-Seite ein- und ausschalten.
   // Text und Datum sind fest eingebaut. FRAME_TEXT leer lassen = keine Textzeile.
   FRAME_TEXT: "Aktionsstand",

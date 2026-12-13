@@ -1,0 +1,9 @@
+{
+  "frame_text": "Sommerfest 2026",
+  "frame_tag": "#sommerfest",
+  "frame_date": true,
+  "feedback": true,
+  "consent_text": "Wir dürfen dieses Foto für unsere Öffentlichkeitsarbeit behalten. (Beispieltext, bitte rechtlich prüfen)",
+  "ttl_minutes": 10,
+  "links": [{"label": "Zur Webseite", "url": "https://example.org"}]
+}

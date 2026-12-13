@@ -7,3 +7,5 @@ logo-quer.svg
 logo-hochkant.svg
 .camera-settings.json
 .camera-settings.json.tmp
+consent/
+profiles/*/logo-*.svg

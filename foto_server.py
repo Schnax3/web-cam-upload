@@ -24,9 +24,11 @@ Start:   python foto_server.py
 import argparse
 import collections
 import datetime
+import hashlib
 import hmac
 import ipaddress
 import json
+import random
 import os
 import platform
 import re
@@ -37,6 +39,7 @@ import ssl
 import subprocess
 import sys
 import tarfile
+import zipfile
 import threading
 import time
 import urllib.request
@@ -44,6 +47,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+
+import foto_analyse
 
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = Path(os.environ.get("FOTO_DATA_DIR") or ROOT)  # Fotos, Schlüssel, Zertifikate, Einstellungen (nur für Tests umgelenkt)
@@ -86,8 +91,8 @@ class State:
     phone_port = 8766
     tls = False
     ttl = 10 * 60
-    faces = True          # Gesichtserkennung für den Hochkant-Ausschnitt
-    cascade = None
+    faces = True          # Bildanalyse (Gesichter, Schärfe, Augen) mit OpenCV
+    eye_retake = True     # bei geschlossenen Augen einmal automatisch neu aufnehmen
     visitor_size = 2560   # längste Seite der Abruf-Kopie (0 = keine Kopie, Original ausliefern)
     visitor_quality = 85
     was_phone = False
@@ -107,6 +112,16 @@ class State:
     default_camera_selection = "auto"
     trigger_key = None   # Funk-Auslöser: {"key": JS-Tastenname, "keysym": Tk-Name, "label": Anzeige} oder None
     remote_key = ""      # Schlüssel der Fernsteuerungs-Seite (aus dem Handy-Schlüssel abgeleitet)
+    base_ttl = 10 * 60   # Aufbewahrungszeit aus --ttl (ein Profil kann sie überschreiben)
+    pin = None           # Lösch-PIN: {"salt": ..., "hash": ...} oder None
+    pin_fails = 0
+    pin_locked_until = 0.0
+    hours = None         # Öffnungszeiten (Minuten seit Mitternacht: Beginn, Ende) oder None = immer geöffnet
+    was_open = True
+    profile = ""         # Name des aktiven Profils (Ordner in profiles/) oder ""
+    profile_data = {}
+    consent_dir = DATA_DIR / "consent"
+    stats = {"taken": 0, "picked": set(), "up": 0, "down": 0, "voted": set(), "consent": 0}
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
@@ -126,7 +141,224 @@ def lan_url():
     return f"{scheme}://{State.lan_ip}:{State.phone_port}/handy.html#{State.key}"
 
 
-PHOTO_EXTS = ("jpg", "webp", "faces")  # Dateien, die zu einem Foto gehören (Original, Abruf-Kopie, Gesichter)
+PHOTO_EXTS = ("jpg", "webp", "faces", "meta")  # Dateien, die zu einem Foto gehören (Original, Abruf-Kopie, Gesichter)
+
+
+# ---------- Profile (eine Veranstaltung = ein Ordner profiles/<Name>/ mit profile.json und optional eigenen Logos) ----------
+PROFILES_DIR = DATA_DIR / "profiles"
+PROFILE_NAME_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
+
+
+def _clean_profile(raw):
+    """Prüft profile.json und gibt nur bekannte Felder in erlaubter Form zurück. ValueError bei Unsinn."""
+    if not isinstance(raw, dict):
+        raise ValueError("profile.json muss ein Objekt sein")
+    out = {}
+    for key in ("frame_text", "frame_tag", "consent_text"):
+        if key in raw:
+            if not isinstance(raw[key], str) or len(raw[key]) > 600:
+                raise ValueError(f"{key}: Text bis 600 Zeichen erwartet")
+            out[key] = raw[key]
+    for key in ("frame_date", "feedback"):
+        if key in raw:
+            if not isinstance(raw[key], bool):
+                raise ValueError(f"{key}: true oder false erwartet")
+            out[key] = raw[key]
+    if "ttl_minutes" in raw:
+        if not isinstance(raw["ttl_minutes"], (int, float)) or isinstance(raw["ttl_minutes"], bool) or not 0.05 <= raw["ttl_minutes"] <= 24 * 60:
+            raise ValueError("ttl_minutes: Zahl zwischen 0.05 und 1440 erwartet")
+        out["ttl_minutes"] = raw["ttl_minutes"]
+    if "links" in raw:
+        links = raw["links"]
+        if not isinstance(links, list) or len(links) > 5:
+            raise ValueError("links: Liste mit höchstens 5 Einträgen erwartet")
+        clean = []
+        for item in links:
+            if (not isinstance(item, dict) or not isinstance(item.get("label"), str) or not isinstance(item.get("url"), str)
+                    or not 0 < len(item["label"]) <= 40 or not re.fullmatch(r"https?://[^\s<>\"']{1,300}", item["url"])):
+                raise ValueError("links: je {label, url} mit http(s)-Adresse erwartet")
+            clean.append({"label": item["label"], "url": item["url"]})
+        out["links"] = clean
+    return out
+
+
+def list_profiles():
+    if not PROFILES_DIR.is_dir():
+        return []
+    return sorted(p.name for p in PROFILES_DIR.iterdir()
+                  if p.is_dir() and PROFILE_NAME_RE.fullmatch(p.name) and (p / "profile.json").is_file())
+
+
+def apply_profile(name):
+    """Profil aktivieren ("" = keines). ValueError, wenn es fehlt oder ungültig ist."""
+    if not name:
+        State.profile, State.profile_data = "", {}
+        State.ttl = State.base_ttl
+        return
+    if not PROFILE_NAME_RE.fullmatch(name):
+        raise ValueError("Ungültiger Profilname.")
+    try:
+        raw = json.loads((PROFILES_DIR / name / "profile.json").read_text(encoding="utf-8"))
+    except OSError:
+        raise ValueError(f"Profil „{name}“ nicht gefunden (profiles/{name}/profile.json).") from None
+    except ValueError as e:
+        raise ValueError(f"profile.json von „{name}“ ist kein gültiges JSON: {e}") from None
+    data = _clean_profile(raw)
+    State.profile, State.profile_data = name, data
+    State.ttl = int(data["ttl_minutes"] * 60) if "ttl_minutes" in data else State.base_ttl
+
+
+def public_profile():
+    """Was die Foto-Seite vom Profil sehen darf (überschreibt dort die Werte aus config.js)."""
+    d = dict(State.profile_data)
+    d.pop("ttl_minutes", None)
+    d["name"] = State.profile
+    return d
+
+
+def logo_file(kind):
+    """Logo des aktiven Profils, sonst das allgemeine im App-Ordner."""
+    if State.profile:
+        p = PROFILES_DIR / State.profile / f"logo-{kind}.svg"
+        if p.is_file():
+            return p
+    return ROOT / f"logo-{kind}.svg"
+
+
+# ---------- Lösch-PIN ----------
+def _pin_hash(pin, salt):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt.encode("ascii"), 100_000).hex()
+
+
+def set_pin(pin):
+    if not pin:
+        State.pin = None
+        return
+    if not isinstance(pin, str) or not 3 <= len(pin) <= 32:
+        raise ValueError("Die PIN braucht 3 bis 32 Zeichen.")
+    salt = secrets.token_hex(8)
+    State.pin = {"salt": salt, "hash": _pin_hash(pin, salt)}
+
+
+def check_pin(pin):
+    """True, wenn keine PIN gesetzt ist oder sie stimmt. Nach 5 Fehlversuchen 60 Sekunden gesperrt (ValueError)."""
+    if State.pin is None:
+        return True
+    now = time.time()
+    if now < State.pin_locked_until:
+        raise ValueError(f"Zu viele falsche PINs. Bitte {int(State.pin_locked_until - now) + 1} s warten.")
+    if isinstance(pin, str) and hmac.compare_digest(_pin_hash(pin, State.pin["salt"]), State.pin["hash"]):
+        State.pin_fails = 0
+        return True
+    State.pin_fails += 1
+    if State.pin_fails >= 5:
+        State.pin_fails = 0
+        State.pin_locked_until = now + 60
+        say("!! 5 falsche PIN-Eingaben: Löschen 60 Sekunden gesperrt")
+    return False
+
+
+# ---------- Öffnungszeiten ----------
+def parse_hours(text):
+    """\"10:00-17:00\" -> (600, 1020); leer -> None. ValueError bei ungültiger Eingabe."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", text)
+    if not m:
+        raise ValueError("Öffnungszeiten als „10:00-17:00“ angeben (leer = immer geöffnet).")
+    h1, m1, h2, m2 = map(int, m.groups())
+    if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
+        raise ValueError("Ungültige Uhrzeit.")
+    a, b = h1 * 60 + m1, h2 * 60 + m2
+    if a == b:
+        raise ValueError("Beginn und Ende dürfen nicht gleich sein.")
+    return (a, b)
+
+
+def hours_text():
+    if not State.hours:
+        return ""
+    a, b = State.hours
+    return f"{a // 60:02d}:{a % 60:02d}-{b // 60:02d}:{b % 60:02d}"
+
+
+def open_now(now=None):
+    if not State.hours:
+        return True
+    t = now or datetime.datetime.now()
+    minute = t.hour * 60 + t.minute
+    a, b = State.hours
+    return a <= minute < b if a < b else (minute >= a or minute < b)  # über Mitternacht möglich
+
+
+def opens_text():
+    return f"{State.hours[0] // 60:02d}:{State.hours[0] % 60:02d}" if State.hours else ""
+
+
+def keep_awake():
+    """Verhindert Standby/Bildschirmschoner, solange der Server läuft."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            def loop():
+                flags = 0x80000000 | 0x00000001 | 0x00000002  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+                while not State.stopping:
+                    ctypes.windll.kernel32.SetThreadExecutionState(flags)  # gilt für diesen Thread, solange er lebt
+                    time.sleep(30)
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+            threading.Thread(target=loop, daemon=True).start()
+        elif sys.platform == "darwin" and shutil.which("caffeinate"):
+            subprocess.Popen(["caffeinate", "-dims", "-w", str(os.getpid())], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif shutil.which("systemd-inhibit"):
+            subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=Foto-Server", "--why=Foto-Aktion läuft", "--mode=block",
+                              "sh", "-c", f"while kill -0 {os.getpid()} 2>/dev/null; do sleep 5; done"],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            return False
+        return True
+    except Exception as e:  # noqa: BLE001
+        say(f"  (Standby konnte nicht verhindert werden: {e})")
+        return False
+
+
+_rate = collections.deque(maxlen=120)
+
+
+def rate_ok():
+    """Grobe Bremse für öffentliche POST-Anfragen: höchstens 120 pro Minute insgesamt."""
+    now = time.time()
+    if len(_rate) == _rate.maxlen and now - _rate[0] < 60:
+        return False
+    _rate.append(now)
+    return True
+
+
+def stats_public():
+    st = State.stats
+    return {"taken": st["taken"], "picked": len(st["picked"]), "up": st["up"], "down": st["down"], "consent": st["consent"]}
+
+
+def set_consent(token, on):
+    """Einverständnis: Foto-Kopie dauerhaft im Ordner consent/ ablegen (an) oder entfernen (aus). Gibt den Zustand zurück."""
+    target = State.consent_dir / f"{token}.jpg"
+    if on:
+        if not target.is_file():
+            if sum(1 for _ in State.consent_dir.glob("*.jpg")) >= 5000 if State.consent_dir.is_dir() else False:
+                raise ValueError("zu viele Fotos")
+            State.consent_dir.mkdir(exist_ok=True)
+            target.write_bytes((State.photos / f"{token}.jpg").read_bytes())
+            State.stats["consent"] += 1
+            say("  Einverständnis: Foto bleibt gespeichert (Ordner consent/)")
+        return True
+    try:
+        target.unlink()
+        State.stats["consent"] = max(0, State.stats["consent"] - 1)
+        say("  Einverständnis zurückgezogen: Kopie gelöscht")
+    except OSError:
+        pass
+    return False
 
 
 def remote_url():
@@ -147,8 +379,12 @@ def list_photos():
                 st = f.stat()
             except OSError:
                 continue
+            try:
+                meta = json.loads(f.with_suffix(".meta").read_text(encoding="ascii"))
+            except (OSError, ValueError):
+                meta = None
             photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
-                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
+                           "left": max(0, int(State.ttl - (now - st.st_mtime))), "hints": foto_analyse.hints(meta)})
     photos.sort(key=lambda p: p["age"])
     return photos
 
@@ -289,44 +525,60 @@ class Handler(BaseHTTPRequestHandler):
             say(f"  (keine Abruf-Kopie: {e})")
 
     @staticmethod
-    def find_faces(token, data):
-        """Gesichter suchen (OpenCV, Haar-Cascade) und als Text neben dem Foto ablegen: x,y,b,h normiert, getrennt mit ';'.
-        Die Foto-Seite schneidet damit Hochkant so aus, dass die Gesichter im Bild bleiben."""
-        if not State.faces:
+    def write_sidecars(token, analysis, burst=1):
+        """Gesichter (für den Hochkant-Ausschnitt) und Schärfe-Werte neben dem Foto ablegen."""
+        if not analysis:
             return
         try:
-            import io
-            import cv2
-            import numpy as np
-            from PIL import Image
-            t0 = time.time()
-            img = Image.open(io.BytesIO(data))
-            img.draft("RGB", (1000, 1000))  # JPEG gleich verkleinert dekodieren: viel schneller
-            img = img.convert("L")
-            img.thumbnail((800, 800))
-            w, h = img.size
-            gray = cv2.equalizeHist(np.asarray(img))
-            cascade = State.cascade
-            if cascade is None:
-                cascade = State.cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-                if cascade.empty():
-                    State.faces = False
-                    raise RuntimeError("Cascade-Datei fehlt (OpenCV 5?). Installieren: pip install \"opencv-python-headless<5\"")
-            found = cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=6, minSize=(max(24, w // 30), max(24, w // 30)))
-            boxes = sorted(((int(x), int(y), int(bw), int(bh)) for x, y, bw, bh in found), key=lambda b: -b[2] * b[3])[:20]
-            text = ";".join(f"{x / w:.4f},{y / h:.4f},{bw / w:.4f},{bh / h:.4f}" for x, y, bw, bh in boxes)
-            (State.photos / f"{token}.faces").write_text(text, encoding="ascii")
-            say(f"  Gesichter: {len(boxes)} ({time.time() - t0:.2f} s)")
-        except Exception as e:  # noqa: BLE001  ohne OpenCV oder bei Fehlern: Foto wird in der Mitte zugeschnitten
-            say(f"  (keine Gesichtserkennung: {e})")
+            boxes = ";".join(f"{x:.4f},{y:.4f},{w:.4f},{h:.4f}" for x, y, w, h in analysis["boxes"])
+            (State.photos / f"{token}.faces").write_text(boxes, encoding="ascii")
+            meta = {"sharp": round(analysis["sharp"], 1), "faces": len(analysis["boxes"]),
+                    "closed": analysis["closed"], "burst": burst}
+            (State.photos / f"{token}.meta").write_text(json.dumps(meta), encoding="ascii")
+            extra = foto_analyse.hints(meta)
+            say(f"  Gesichter: {len(analysis['boxes'])}, Schärfe {analysis['sharp']:.0f}"
+                + (f", Serie aus {burst}" if burst > 1 else "") + (f"  ({', '.join(extra)})" if extra else ""))
+        except OSError as e:
+            say(f"  (Analysewerte nicht gespeichert: {e})")
 
     @staticmethod
-    def save_photo(data, src="laptop"):
+    def handle_photo(frames, src, can_retake):
+        """Ein oder mehrere Bilder (Serie) entgegennehmen: das beste wählen und speichern.
+        Gibt {"token": ...} oder {"retake": True} zurück (bei geschlossenen Augen einmal neu aufnehmen lassen)."""
+        analyses = [foto_analyse.analyze(f, want_faces=State.faces, check_eyes=State.faces and State.eye_retake)
+                    for f in frames] if State.faces or len(frames) > 1 else [None] * len(frames)
+        best = foto_analyse.pick_best(analyses)
+        a = analyses[best]
+        if can_retake and State.eye_retake and a and a["closed"] > 0:
+            say(f"  Augen vermutlich geschlossen ({a['closed']} von {a['checked']} Gesichtern): neue Aufnahme")
+            return {"retake": True}
+        token = Handler.save_photo(frames[best], src, a, len(frames))
+        return {"token": token}
+
+    def read_frames(self, limit):
+        """Einzelnes JPEG oder Serie (Header X-Burst: 1). Antwortet selbst bei Fehlern und gibt dann None zurück."""
+        if self.headers.get("X-Burst") != "1":
+            data = self.read_jpeg(limit)
+            return None if data is None else [data]
+        body = self.read_body(limit * foto_analyse.MAX_BURST_FRAMES)
+        if body is None:
+            return None
+        try:
+            return foto_analyse.parse_burst(body)
+        except ValueError as e:
+            self.reply_json(400, {"error": "ungültige Serie: " + str(e)})
+            return None
+
+    @staticmethod
+    def save_photo(data, src="laptop", analysis=None, burst=1):
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
         Handler.make_visitor_copy(token, data)
-        Handler.find_faces(token, data)
+        if analysis is None and State.faces:
+            analysis = foto_analyse.analyze(data, check_eyes=State.eye_retake)
+        Handler.write_sidecars(token, analysis, burst)
+        State.stats["taken"] += 1
         State.latest_token = token
         say(f"  Foto gespeichert ({'Handy' if src == 'phone' else 'Laptop-Kamera'})")
         return token
@@ -335,8 +587,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "ngrok-skip-browser-warning")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "ngrok-skip-browser-warning, Content-Type")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -362,6 +614,8 @@ class Handler(BaseHTTPRequestHandler):
                     "latest": latest, "tunnel": State.public_url is not None,
                     "camera_selection": State.camera_selection,
                     "trigger_key": State.trigger_key,
+                    "closed": not open_now(), "opens": opens_text(),
+                    "stats": stats_public(),
                 })
 
         if path == "/laptop-commands":
@@ -379,11 +633,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/remote/state":
             if not self.remote_ok():
                 return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
-            photos = [{k: p[k] for k in ("token", "size", "age", "left")} for p in list_photos()]
+            photos = [{k: p[k] for k in ("token", "size", "age", "left", "hints")} for p in list_photos()]
             with State.cond:
                 laptop = time.time() - State.laptop_page_seen <= 5
             return self.reply_json(200, {"photos": photos, "phone": phone_connected(), "laptop": laptop,
-                                         "tunnel": State.public_url is not None, "ttl": State.ttl})
+                                         "tunnel": State.public_url is not None, "ttl": State.ttl,
+                                         "pin_required": State.pin is not None, "closed": not open_now(),
+                                         "opens": opens_text(), "stats": stats_public(), "profile": State.profile})
 
         m = re.fullmatch(r"/remote/photo/([^/]+)", path)
         if m:
@@ -399,9 +655,12 @@ class Handler(BaseHTTPRequestHandler):
                     continue
             return self.reply_json(404, {"error": "nicht gefunden"})
 
+        if path == "/profile":  # öffentlich (auch über den Tunnel): nur die Anzeige-Einstellungen der Foto-Seite
+            return self.reply_json(200, public_profile())
+
         m = re.fullmatch(r"/logo/(quer|hochkant)\.svg", path)
         if m:
-            logo_path = ROOT / f"logo-{m.group(1)}.svg"
+            logo_path = logo_file(m.group(1))
             try:
                 data = logo_path.read_bytes()
             except OSError:
@@ -440,6 +699,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = time.time()
             self.reply(200, data, ctype)
             if self.kind() == "remote":  # Abrufe über den Tunnel im Protokoll (hilft bei langsamen Tunneln)
+                State.stats["picked"].add(token)
                 say(f"  Foto abgerufen: {len(data) // 1024} KB in {time.time() - t0:.1f} s")
             return
 
@@ -535,11 +795,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/upload":  # Foto der Laptop-Kamera
             if not self.local_only():
                 return self.reply_json(403, {"error": "nur lokal"})
-            data = self.read_jpeg(MAX_PHOTO)
-            if data is None:
+            if not open_now():
+                return self.reply_json(423, {"error": "geschlossen, öffnet um " + opens_text()})
+            frames = self.read_frames(MAX_PHOTO)
+            if frames is None:
                 return
-            token = self.save_photo(data)
-            return self.reply_json(200, {"token": token, "expires_in": State.ttl})
+            result = self.handle_photo(frames, "laptop", self.headers.get("X-Can-Retake") == "1")
+            return self.reply_json(200, dict(result, expires_in=State.ttl))
 
         if path == "/phone/frame":  # Livebild-Einzelbild vom Handy; Antwort enthält Befehle vom Laptop
             if not self.phone_ok():
@@ -558,15 +820,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/phone/photo":  # Foto in voller Größe vom Handy
             if not self.phone_ok():
                 return self.reply_json(403, {"error": "Schlüssel falsch oder Zugriff nicht erlaubt"})
-            data = self.read_jpeg(MAX_PHOTO)
-            if data is None:
+            if not open_now():
+                return self.reply_json(423, {"error": "geschlossen, öffnet um " + opens_text()})
+            frames = self.read_frames(MAX_PHOTO)
+            if frames is None:
                 return
-            token = self.save_photo(data, "phone")
-            with State.cond:
-                State.phone_seen = time.time()
-                State.seq += 1
-                State.last_token = token
-            return self.reply_json(200, {"ok": True})
+            result = self.handle_photo(frames, "phone", self.headers.get("X-Can-Retake") == "1")
+            if "token" in result:
+                with State.cond:
+                    State.phone_seen = time.time()
+                    State.seq += 1
+                    State.last_token = result["token"]
+            return self.reply_json(200, dict(result, ok=True))
 
         if path == "/remote/shoot":
             if not self.remote_ok():
@@ -590,6 +855,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply_json(400, {"error": "ungültige Anfrage"})
             if not isinstance(payload, dict):
                 return self.reply_json(400, {"error": "ungültige Anfrage"})
+            try:
+                if not check_pin(payload.get("pin")):
+                    return self.reply_json(401, {"error": "PIN falsch"})
+            except ValueError as e:
+                return self.reply_json(429, {"error": str(e)})
             if payload.get("all") is True:
                 n = admin_delete(None)
             elif isinstance(payload.get("tokens"), list) and all(isinstance(t, str) for t in payload["tokens"]):
@@ -597,6 +867,30 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply_json(400, {"error": "tokens oder all fehlt"})
             return self.reply_json(200, {"deleted": n})
+
+        if path in ("/feedback", "/consent"):  # von der Foto-Seite (auch über den Tunnel), nur mit gültigem Foto-Token
+            body = self.read_body(512)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body)
+                token, value = payload["t"], payload["v"]
+            except (ValueError, TypeError, KeyError):
+                return self.reply_json(400, {"error": "ungültige Anfrage"})
+            if not isinstance(token, str) or not TOKEN_RE.match(token) or not (State.photos / f"{token}.jpg").is_file():
+                return self.reply_json(404, {"error": "Foto nicht (mehr) vorhanden"})
+            if not rate_ok():
+                return self.reply_json(429, {"error": "zu viele Anfragen"})
+            if path == "/feedback":
+                if State.profile_data.get("feedback") is False or value not in (1, -1) or isinstance(value, bool):
+                    return self.reply_json(400, {"error": "nicht möglich"})
+                if token not in State.stats["voted"]:
+                    State.stats["voted"].add(token)
+                    State.stats["up" if value == 1 else "down"] += 1
+                return self.reply_json(200, {"ok": True})
+            if not State.profile_data.get("consent_text") or not isinstance(value, bool):
+                return self.reply_json(400, {"error": "nicht möglich"})
+            return self.reply_json(200, {"ok": True, "consent": set_consent(token, value)})
 
         if path == "/cmd":  # Befehl vom Laptop an das Handy
             if not self.local_only():
@@ -651,6 +945,11 @@ def cleanup_loop():
                     pass
             if n:
                 say(f"  {n} abgelaufene(s) Foto(s) gelöscht")
+        is_open = open_now()
+        if State.was_open and not is_open:
+            say("Geschlossen: alle Fotos werden gelöscht")
+            admin_delete(None)
+        State.was_open = is_open
         on = phone_connected()
         if on != State.was_phone:
             State.was_phone = on
@@ -1037,7 +1336,9 @@ def admin_snapshot():
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
             "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
             "camera_selection": camera_selection, "default_camera_selection": default_camera_selection,
-            "trigger_key": State.trigger_key, "remote_url": remote_url()}
+            "trigger_key": State.trigger_key, "remote_url": remote_url(), "pin_set": State.pin is not None,
+            "hours": hours_text(), "closed": not open_now(), "profile": State.profile, "profiles": list_profiles(),
+            "stats": stats_public()}
 
 
 def admin_select_camera(selection):
@@ -1064,7 +1365,8 @@ def save_settings():
     tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
     try:
         tmp.write_text(json.dumps({"default_camera": State.default_camera_selection,
-                                   "trigger_key": State.trigger_key}), encoding="utf-8")
+                                   "trigger_key": State.trigger_key, "pin": State.pin,
+                                   "hours": hours_text(), "profile": State.profile}), encoding="utf-8")
         os.replace(tmp, CAMERA_SETTINGS_FILE)
     except OSError as e:
         raise ValueError(f"Einstellung konnte nicht gespeichert werden: {e}") from e
@@ -1109,8 +1411,95 @@ def admin_set_trigger_key(info):
     say("Funk-Auslöser: " + (f"Taste „{info['label']}“ angelernt" if info else "entfernt"))
 
 
+def admin_set_pin(pin):
+    previous = State.pin
+    set_pin(pin)
+    try:
+        save_settings()
+    except ValueError:
+        State.pin = previous
+        raise
+    say("Lösch-PIN " + ("gesetzt" if State.pin else "entfernt"))
+
+
+def admin_check_pin(pin):
+    return check_pin(pin)
+
+
+def admin_set_hours(text):
+    previous = State.hours
+    State.hours = parse_hours(text)
+    try:
+        save_settings()
+    except ValueError:
+        State.hours = previous
+        raise
+    State.was_open = open_now()
+    say("Öffnungszeiten: " + (hours_text() or "immer geöffnet"))
+
+
+def admin_set_profile(name):
+    previous = (State.profile, State.profile_data, State.ttl)
+    apply_profile(name)
+    try:
+        save_settings()
+    except ValueError:
+        State.profile, State.profile_data, State.ttl = previous
+        raise
+    say("Veranstaltung: " + (name or "keine") + f" (Aufbewahrung {State.ttl // 60} Min.)")
+
+
+def admin_consent_files():
+    if not State.consent_dir.is_dir():
+        return []
+    return sorted(State.consent_dir.glob("*.jpg"), key=lambda f: f.stat().st_mtime)
+
+
+def admin_consent_pick():
+    """Zufälliges Foto mit Einverständnis (Foto des Tages) oder None."""
+    files = admin_consent_files()
+    return str(random.choice(files)) if files else None
+
+
+def admin_open_consent_folder():
+    State.consent_dir.mkdir(exist_ok=True)
+    path = str(State.consent_dir)
+    if sys.platform == "win32":
+        os.startfile(path)  # noqa: S606
+    else:
+        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def admin_export_log(path):
+    """Protokoll, Einstellungen (ohne PIN) und Versionen als ZIP, zum Weitergeben bei Problemen."""
+    info = [f"Python {sys.version}", f"System {platform.platform()}", f"Zeit {datetime.datetime.now().isoformat(timespec='seconds')}",
+            f"Profil {State.profile or '-'}", f"Aufbewahrung {State.ttl} s", f"Öffnungszeiten {hours_text() or 'immer'}",
+            f"Tunnel {State.public_url or 'keiner'}", f"TLS {State.tls}", f"Analyse {State.faces}",
+            f"Statistik {stats_public()}"]
+    for mod in ("PIL", "cv2", "numpy", "segno", "cryptography"):
+        try:
+            m = __import__(mod)
+            info.append(f"{mod} {getattr(m, '__version__', '?')}")
+        except Exception:  # noqa: BLE001
+            info.append(f"{mod} nicht installiert")
+    try:
+        settings = json.loads(CAMERA_SETTINGS_FILE.read_text(encoding="utf-8"))
+        settings.pop("pin", None)
+    except (OSError, ValueError):
+        settings = {}
+    lines = [f"{time.strftime('%H:%M:%S', time.localtime(t))}  {m}" for _, t, m in list(LOG)]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("protokoll.txt", "\n".join(lines))
+        z.writestr("system.txt", "\n".join(info))
+        z.writestr("einstellungen.json", json.dumps(settings, indent=2, ensure_ascii=False))
+    say(f"Protokoll exportiert: {path}")
+
+
 def admin_shoot():
     """Fordert die geöffnete Laptop-Seite auf, ein Foto auszulösen."""
+    if not open_now():
+        raise ValueError("Geschlossen, öffnet um " + opens_text() + ".")
     with State.cond:
         if time.time() - State.laptop_page_seen > 5:
             raise ValueError("Laptop-Seite ist nicht geöffnet oder nicht erreichbar.")
@@ -1129,7 +1518,8 @@ def admin_delete(tokens=None):
     for f in files:
         try:
             f.unlink()
-            n += 1
+            if f.suffix == ".jpg":
+                n += 1
         except OSError:
             pass
     say(f"  Admin: {n} Foto(s) gelöscht")
@@ -1148,7 +1538,10 @@ def run_admin_window(auto_install=True):
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
             "select_camera": admin_select_camera, "set_default_camera": admin_set_default_camera,
-            "set_trigger_key": admin_set_trigger_key,
+            "set_trigger_key": admin_set_trigger_key, "set_pin": admin_set_pin, "check_pin": admin_check_pin,
+            "set_hours": admin_set_hours, "set_profile": admin_set_profile, "consent_files": admin_consent_files,
+            "consent_pick": admin_consent_pick, "open_consent_folder": admin_open_consent_folder,
+            "export_log": admin_export_log,
             "shoot": admin_shoot,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
@@ -1174,6 +1567,10 @@ def main():
     ap.add_argument("--visitor-size", type=int, default=2560, help="Längste Seite der WebP-Kopie für Besucher in Pixeln (Standard 2560, 0 = Original-JPEG ausliefern)")
     ap.add_argument("--visitor-quality", type=int, default=85, help="WebP-Qualität der Besucher-Kopie 1-100 (Standard 85)")
     ap.add_argument("--no-faces", action="store_true", help="Keine Gesichtserkennung: Hochkant wird immer aus der Bildmitte geschnitten")
+    ap.add_argument("--hours", default=None, help="Öffnungszeiten, z. B. 10:00-17:00 (außerhalb ist die Kamera gesperrt, beim Schließen werden alle Fotos gelöscht). Leer = gespeicherte Einstellung")
+    ap.add_argument("--profile", default=None, help="Veranstaltungsprofil aus profiles/<Name>/ verwenden (sonst das zuletzt gewählte)")
+    ap.add_argument("--no-keep-awake", action="store_true", help="Standby/Bildschirmschoner des Laptops nicht verhindern")
+    ap.add_argument("--no-eye-retake", action="store_true", help="Bei geschlossenen Augen nicht automatisch neu aufnehmen")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
     ap.add_argument("--public-url", help="Eigene https-Adresse statt des automatischen Tunnels (z. B. Tailscale Funnel)")
     ap.add_argument("--tunnel-provider", choices=("cloudflare", "ngrok"), default="ngrok",
@@ -1189,12 +1586,16 @@ def main():
 
     State.http_port = args.port
     State.phone_port = args.phone_port
-    State.ttl = int(args.ttl * 60)
+    State.ttl = State.base_ttl = int(args.ttl * 60)
     State.faces = not args.no_faces
     if State.faces and not (ensure_package("cv2", "opencv-python-headless<5", why="für die Gesichtserkennung beim Hochkant-Zuschnitt", auto_install=not args.no_install)
                             and ensure_package("numpy", "numpy", why="für die Gesichtserkennung", auto_install=not args.no_install)):
         say("   Ohne OpenCV wird Hochkant aus der Bildmitte geschnitten.")
         State.faces = False
+    State.faces = State.faces and foto_analyse.available()
+    if not State.faces and not args.no_faces:
+        say("   Ohne OpenCV 4: keine Gesichter-, Schärfe- und Augen-Analyse.")
+    State.eye_retake = not args.no_eye_retake
     State.visitor_size = max(0, args.visitor_size)
     State.visitor_quality = min(100, max(1, args.visitor_quality))
     if State.visitor_size and not ensure_package("PIL", "pillow", why="für die kleine Foto-Kopie zum Abruf", auto_install=not args.no_install):
@@ -1215,11 +1616,26 @@ def main():
         default_camera = "auto"
     State.default_camera_selection = default_camera
     State.camera_selection = default_camera
+    sv = saved_settings if isinstance(saved_settings, dict) else {}
+    pin = sv.get("pin")
+    if isinstance(pin, dict) and isinstance(pin.get("salt"), str) and isinstance(pin.get("hash"), str):
+        State.pin = {"salt": pin["salt"], "hash": pin["hash"]}
+    try:
+        State.hours = parse_hours(args.hours if args.hours is not None else sv.get("hours", ""))
+    except ValueError as e:
+        say(f"!! Öffnungszeiten ungültig ({e}): Kamera ist immer geöffnet.")
+    State.was_open = open_now()
+    wanted = args.profile if args.profile is not None else sv.get("profile", "")
+    try:
+        apply_profile(wanted if isinstance(wanted, str) else "")
+    except ValueError as e:
+        say(f"!! Profil „{wanted}“ nicht geladen: {e}")
+        State.profile, State.profile_data = "", {}
     tk_info = saved_settings.get("trigger_key") if isinstance(saved_settings, dict) else None
     if (isinstance(tk_info, dict) and all(isinstance(tk_info.get(k), str) and 0 < len(tk_info[k]) <= 40
                                           for k in ("key", "keysym", "label")) and tk_info["key"] != "Enter"):
         State.trigger_key = {k: tk_info[k] for k in ("key", "keysym", "label")}
-    State.photos.mkdir(exist_ok=True)
+    State.photos.mkdir(parents=True, exist_ok=True)
     State.key = load_key(args.key)
     State.remote_key = hmac.new(State.key.encode(), b"fernsteuerung", "sha256").hexdigest()[:24]
     State.lan_ip = None if args.no_lan else (args.lan_ip or detect_lan_ip())
@@ -1243,7 +1659,13 @@ def main():
             say("!! Kein https-Zertifikat möglich ('pip install cryptography'). Die Handy-Kamera funktioniert so nicht.")
         threading.Thread(target=phone.serve_forever, daemon=True).start()
 
-    say(f"Foto-Server läuft (Fotos werden nach {args.ttl:g} Minuten gelöscht)")
+    say(f"Foto-Server läuft (Fotos werden nach {State.ttl / 60:g} Minuten gelöscht)")
+    if State.profile:
+        say(f"Veranstaltung: {State.profile}")
+    if State.hours:
+        say(f"Öffnungszeiten: {hours_text()} ({'jetzt geöffnet' if open_now() else 'jetzt geschlossen'})")
+    if not args.no_keep_awake and keep_awake():
+        say("Standby und Bildschirmschoner werden verhindert, solange der Server läuft.")
 
     # Tunnel
     if args.public_url:

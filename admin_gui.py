@@ -9,7 +9,7 @@ import datetime
 import re
 import time
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 BG = "#0f1420"
 PANEL = "#1a2133"
@@ -176,9 +176,56 @@ def run(api, auto_close_ms=None):
                 return
             dialog.destroy()
 
+        # Veranstaltung (Profil), Öffnungszeiten, Lösch-PIN
+        def section(title, hint):
+            tk.Label(frame, text=title, bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(16, 4))
+            tk.Label(frame, text=hint, bg=PANEL, fg=MUTED, wraplength=360, justify="left", font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 6))
+
+        profiles = snapshot.get("profiles", [])
+        section("VERANSTALTUNG", "Profile liegen im Ordner profiles/ (eigener Rahmentext, Logos, Aufbewahrungszeit, Links, Einverständnis).")
+        profile_var = tk.StringVar(value=snapshot.get("profile") or "(keine)")
+        ttk.Combobox(frame, textvariable=profile_var, state="readonly", values=["(keine)"] + profiles, width=48).pack(fill="x")
+        section("ÖFFNUNGSZEITEN", "Zum Beispiel 10:00-17:00. Außerhalb ist die Kamera gesperrt, beim Schließen werden alle Fotos gelöscht. Leer = immer geöffnet.")
+        hours_var = tk.StringVar(value=snapshot.get("hours", ""))
+        tk.Entry(frame, textvariable=hours_var, bg="#0b0f1a", fg=TEXT, insertbackground=TEXT, relief="flat").pack(fill="x", ipady=4)
+        section("LÖSCH-PIN", "Wenn gesetzt, fragt das Löschen von Fotos (hier und in der Fernsteuerung) nach dieser PIN.")
+        pin_var = tk.StringVar()
+        pin_row = tk.Frame(frame, bg=PANEL)
+        pin_row.pack(fill="x")
+        tk.Entry(pin_row, textvariable=pin_var, show="*", bg="#0b0f1a", fg=TEXT, insertbackground=TEXT, relief="flat").pack(side="left", fill="x", expand=True, ipady=4)
+        remove_pin = tk.BooleanVar(value=False)
+        tk.Checkbutton(pin_row, text="PIN entfernen" if snapshot.get("pin_set") else "keine PIN gesetzt", variable=remove_pin,
+                       state="normal" if snapshot.get("pin_set") else "disabled", bg=PANEL, fg=TEXT, selectcolor="#0b0f1a",
+                       activebackground=PANEL, activeforeground=TEXT).pack(side="left", padx=(10, 0))
+        tk.Label(frame, text="Neue PIN eintippen, um sie zu setzen oder zu ändern." if snapshot.get("pin_set") else "PIN eintippen, um sie zu setzen.",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 0))
+
+        def save_settings_all():
+            try:
+                selection = lookup.get(setting_var.get())
+                if not selection:
+                    raise ValueError("Bitte eine gültige Kamera auswählen.")
+                if profile_var.get() != (snapshot.get("profile") or "(keine)"):
+                    api["set_profile"]("" if profile_var.get() == "(keine)" else profile_var.get())
+                if hours_var.get().strip() != snapshot.get("hours", ""):
+                    api["set_hours"](hours_var.get())
+                if remove_pin.get():
+                    if not api["check_pin"](simpledialog.askstring("Lösch-PIN", "Aktuelle PIN zum Entfernen:", show="*", parent=dialog) or ""):
+                        raise ValueError("Falsche PIN.")
+                    api["set_pin"](None)
+                elif pin_var.get():
+                    if snapshot.get("pin_set") and not api["check_pin"](simpledialog.askstring("Lösch-PIN", "Aktuelle PIN:", show="*", parent=dialog) or ""):
+                        raise ValueError("Falsche PIN.")
+                    api["set_pin"](pin_var.get())
+                api["set_default_camera"](selection)
+            except (OSError, ValueError) as e:
+                messagebox.showerror("Einstellungen", str(e), parent=dialog)
+                return
+            dialog.destroy()
+
         actions = tk.Frame(frame, bg=PANEL)
         actions.pack(fill="x", pady=(14, 0))
-        button(actions, "Speichern", save_settings).pack(side="right")
+        button(actions, "Speichern", save_settings_all).pack(side="right")
         tk.Button(actions, text="Abbrechen", command=dialog.destroy, bg="#2b3550", fg=TEXT,
                   activebackground="#2b3550", activeforeground=TEXT, relief="flat", bd=0,
                   padx=14, pady=7, cursor="hand2", font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
@@ -229,6 +276,63 @@ def run(api, auto_close_ms=None):
         button(frame, "Schließen", dialog.destroy, "#2b3550").pack(anchor="e", pady=(12, 0))
 
     button(head, "📱 Fernsteuerung", open_remote, "#2b3550").pack(side="left", padx=(8, 0))
+
+    def export_log():
+        path = filedialog.asksaveasfilename(parent=root, title="Protokoll speichern", defaultextension=".zip",
+                                            initialfile="foto-protokoll-" + datetime.datetime.now().strftime("%Y%m%d-%H%M") + ".zip",
+                                            filetypes=[("ZIP-Datei", "*.zip")])
+        if not path:
+            return
+        try:
+            api["export_log"](path)
+            messagebox.showinfo("Protokoll", "Gespeichert:\n" + path + "\n\nEnthält Protokoll, Versionen und Einstellungen (ohne PIN), keine Fotos.", parent=root)
+        except (OSError, ValueError) as e:
+            messagebox.showerror("Protokoll", str(e), parent=root)
+
+    def photo_of_the_day():
+        files = api["consent_files"]()
+        dialog = tk.Toplevel(root)
+        dialog.title("Foto des Tages")
+        dialog.transient(root)
+        dialog.configure(bg=BG)
+        frame = tk.Frame(dialog, bg=PANEL, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+        tk.Label(frame, text="FOTO DES TAGES", bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        info = tk.Label(frame, text="", bg=PANEL, fg=MUTED, wraplength=380, justify="left", font=("Segoe UI", 9))
+        info.pack(anchor="w", pady=(4, 8))
+        img_lbl = tk.Label(frame, bg="#11172a", fg=MUTED, width=48, height=14)
+        img_lbl.pack()
+        keep = {"img": None, "path": None}
+
+        def pick():
+            path = api["consent_pick"]()
+            keep["img"] = None
+            keep["path"] = path
+            if not path:
+                info.configure(text="Noch kein Foto mit Einverständnis. Das Einverständnis gibt es nur, wenn das Profil einen consent_text hat.")
+                img_lbl.configure(image="", text="(leer)")
+                return
+            info.configure(text=f"{len(api['consent_files']())} Foto(s) mit Einverständnis. Ausgewählt (zufällig):\n{path}")
+            if PILImage is None or ImageTk is None:
+                img_lbl.configure(image="", text="(Vorschau nur mit Pillow)")
+                return
+            try:
+                im = PILImage.open(path)
+                im.thumbnail((420, 320))
+                keep["img"] = ImageTk.PhotoImage(im)
+                img_lbl.configure(image=keep["img"], text="", width=im.width, height=im.height)
+            except Exception:  # noqa: BLE001
+                img_lbl.configure(image="", text="Vorschau nicht möglich")
+
+        row = tk.Frame(frame, bg=PANEL)
+        row.pack(fill="x", pady=(12, 0))
+        button(row, "🎲 Anderes Foto", pick).pack(side="left")
+        button(row, "📂 Ordner öffnen", lambda: api["open_consent_folder"](), "#2b3550").pack(side="left", padx=(8, 0))
+        button(row, "Schließen", dialog.destroy, "#2b3550").pack(side="right")
+        pick()
+
+    button(head, "🏆 Foto des Tages", photo_of_the_day, "#2b3550").pack(side="left", padx=(8, 0))
+    button(head, "📦 Protokoll exportieren", export_log, "#2b3550").pack(side="left", padx=(8, 0))
 
     body = tk.Frame(root, bg=BG)
     body.pack(fill="both", expand=True, padx=14, pady=12)
@@ -380,15 +484,15 @@ def run(api, auto_close_ms=None):
     tree_wrap.pack(fill="both", expand=True)
     tree_wrap.columnconfigure(0, weight=1)
     tree_wrap.rowconfigure(0, weight=1)
-    tree = ttk.Treeview(tree_wrap, columns=("zeit", "rest", "groesse"), show="headings", selectmode="extended", height=6)
-    for col, title, w in (("zeit", "Aufgenommen", 120), ("rest", "Noch", 90), ("groesse", "Größe", 90)):
+    tree = ttk.Treeview(tree_wrap, columns=("zeit", "rest", "groesse", "hinweis"), show="headings", selectmode="extended", height=6)
+    for col, title, w in (("zeit", "Aufgenommen", 100), ("rest", "Noch", 70), ("groesse", "Größe", 70), ("hinweis", "Hinweis", 110)):
         tree.heading(col, text=title)
         tree.column(col, width=w, anchor="w")
     tree.grid(row=0, column=0, sticky="nsew")
     sb = ttk.Scrollbar(tree_wrap, orient="vertical", command=tree.yview)
     sb.grid(row=0, column=1, sticky="ns")
     tree.configure(yscrollcommand=sb.set)
-    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED, width=34,
+    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED, width=30,
                        font=("Segoe UI", 9))
     preview.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
     keep: dict[str, object | None] = {"img": None}
@@ -414,10 +518,27 @@ def run(api, auto_close_ms=None):
 
     tree.bind("<<TreeviewSelect>>", show_preview)
 
+    def pin_ok():
+        """Fragt die Lösch-PIN ab, falls eine gesetzt ist. True = weiter."""
+        try:
+            if not api["snapshot"]().get("pin_set"):
+                return True
+            pin = simpledialog.askstring("Lösch-PIN", "PIN zum Löschen eingeben:", show="*", parent=root)
+            if pin is None:
+                return False
+            if api["check_pin"](pin):
+                return True
+            messagebox.showerror("Lösch-PIN", "Falsche PIN.", parent=root)
+        except ValueError as e:
+            messagebox.showerror("Lösch-PIN", str(e), parent=root)
+        return False
+
     def delete_selected():
         sel = list(tree.selection())
         if not sel:
             messagebox.showinfo("Löschen", "Bitte zuerst ein oder mehrere Fotos in der Liste auswählen.", parent=root)
+            return
+        if not pin_ok():
             return
         api["delete"](sel)
         refresh(once=True)
@@ -425,7 +546,7 @@ def run(api, auto_close_ms=None):
     def delete_all():
         if messagebox.askyesno("Alle Fotos löschen",
                                "Wirklich alle gespeicherten Fotos löschen?\nBereits gescannte QR-Codes funktionieren dann nicht mehr.",
-                               parent=root):
+                               parent=root) and pin_ok():
             api["delete"](None)
             refresh(once=True)
 
@@ -486,7 +607,12 @@ def run(api, auto_close_ms=None):
             chip("tunnel", "Tunnel ✓" if s["tunnel"] else "Tunnel startet …", OK if s["tunnel"] else ERR)
             chip("phone", "Handy verbunden ✓" if s["phone"] else "Handy: nicht verbunden", OK if s["phone"] else MUTED)
             url_lbl.configure(text=s["tunnel"] or "noch keine")
-            ttl_lbl.configure(text=f"Fotos werden nach {round(s['ttl'] / 60)} Minuten automatisch gelöscht.")
+            st = s.get("stats", {})
+            ttl_lbl.configure(text=(f"Fotos werden nach {round(s['ttl'] / 60)} Minuten automatisch gelöscht."
+                                    + (f"\nVeranstaltung: {s['profile']}" if s.get("profile") else "")
+                                    + (f"\nÖffnungszeiten: {s['hours']}" + (" (jetzt geschlossen)" if s.get("closed") else "") if s.get("hours") else "")
+                                    + f"\nHeute: {st.get('taken', 0)} Fotos, {st.get('picked', 0)} abgeholt"
+                                    + f", 👍 {st.get('up', 0)} 👎 {st.get('down', 0)}, ✔ {st.get('consent', 0)} Einverständnis"))
             choices = camera_choices(s)
             camera_lookup.clear()
             camera_lookup.update({display: key for key, display in choices})
@@ -514,7 +640,8 @@ def run(api, auto_close_ms=None):
                 paths.pop(t, None)
             for i, p in enumerate(s["photos"]):
                 taken = datetime.datetime.now() - datetime.timedelta(seconds=p["age"])
-                vals = (taken.strftime("%H:%M:%S"), fmt_left(p["left"]), fmt_size(p["size"]))
+                hints = ", ".join(("⚠ " if h == "unscharf" else "👁 ") + h for h in p.get("hints", []))
+                vals = (taken.strftime("%H:%M:%S"), fmt_left(p["left"]), fmt_size(p["size"]), hints)
                 if p["token"] in existing:
                     tree.item(p["token"], values=vals)
                 else:

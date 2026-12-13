@@ -21,6 +21,7 @@
   .card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; display: block; background: #0b0f1a; }
   .card .meta { display: flex; justify-content: space-between; align-items: center; padding: .4rem .5rem; font-size: .8rem; color: var(--muted); gap: .3rem; }
   .card button { padding: .35em .7em; font-size: .85rem; border-radius: 9px; background: #8a2f43; }
+  .badge { display: inline-block; background: rgba(255, 179, 71, .18); color: #ffb347; border-radius: 999px; padding: .1em .55em; font-size: .72rem; margin-left: .2rem; }
   .empty { color: var(--muted); text-align: center; padding: 2rem 0; }
   button.small { padding: .5em 1em; font-size: .9rem; border-radius: 10px; }
 </style>
@@ -29,7 +30,9 @@
   <h1>📱 Fernsteuerung</h1>
   <div class="row"><span id="conn" class="status">Verbinde …</span><span id="phone" class="status">Handy: –</span><span id="laptop" class="status">Laptop-Seite: –</span></div>
 
+  <div id="closedNote" class="status err hidden" style="margin-bottom:.8rem"></div>
   <button id="shoot">📸 Foto auslösen</button>
+  <p id="stats" class="hint" style="margin:.5rem 0 0;color:var(--muted);font-size:.85rem"></p>
   <div id="msg" role="status"></div>
 
   <div class="head">
@@ -70,6 +73,7 @@
   const thumbs = new Map(); // token -> object URL
   const cards = new Map();  // token -> Element
   let busy = false;
+  let pinRequired = false;
 
   function fmt(sec) { sec = Math.max(0, sec); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 
@@ -97,7 +101,12 @@
     setStatus($("conn"), "Verbunden ✓", true);
     setStatus($("phone"), s.phone ? "Handy-Kamera ✓" : "Handy-Kamera: nein", s.phone ? true : null);
     setStatus($("laptop"), s.laptop ? "Laptop-Seite ✓" : "Laptop-Seite nicht offen", s.laptop);
-    $("shoot").disabled = busy || !s.laptop;
+    $("shoot").disabled = busy || !s.laptop || s.closed;
+    $("closedNote").classList.toggle("hidden", !s.closed);
+    $("closedNote").textContent = s.closed ? "Geschlossen" + (s.opens ? ", öffnet um " + s.opens : "") : "";
+    pinRequired = !!s.pin_required;
+    const st = s.stats || {};
+    $("stats").textContent = "Heute: " + (st.taken || 0) + " Fotos, " + (st.picked || 0) + " abgeholt, 👍 " + (st.up || 0) + " 👎 " + (st.down || 0) + (st.consent ? ", ✔ " + st.consent + " Einverständnis" : "") + (s.profile ? " · " + s.profile : "");
     $("count").textContent = s.photos.length + (s.photos.length === 1 ? " Foto" : " Fotos");
     $("delAll").disabled = !s.photos.length;
 
@@ -126,6 +135,10 @@
         loadThumb(p.token, img);
       }
       el.querySelector(".left").textContent = "noch " + fmt(p.left);
+      let b = el.querySelector(".badge");
+      const hint = (p.hints || []).join(", ");
+      if (hint && !b) { b = document.createElement("span"); b.className = "badge"; el.querySelector(".meta").firstChild.after(b); }
+      if (b) { b.textContent = "⚠ " + hint; b.classList.toggle("hidden", !hint); }
       if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null); // neueste zuerst
     });
     if (!s.photos.length && !list.querySelector(".empty")) {
@@ -140,6 +153,11 @@
   }
 
   async function deletePhotos(body, okText) {
+    if (pinRequired) {
+      const pin = prompt("PIN zum Löschen:");
+      if (pin === null) return;
+      body = Object.assign({ pin: pin }, body);
+    }
     try {
       const r = await api("/remote/delete", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, H), body: JSON.stringify(body) });
       msg(okText || (r.deleted + " gelöscht."), "ok");

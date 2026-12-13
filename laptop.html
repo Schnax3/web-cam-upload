@@ -17,6 +17,10 @@
   #live video.mirror { transform: scaleX(-1); }
   .note { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; text-align: center; }
 
+  #counter { position: absolute; left: 1rem; top: 1rem; z-index: 3; padding: .3em .8em; border-radius: 999px; background: rgba(0, 0, 0, .45); color: rgba(255, 255, 255, .85); font-size: .95rem; pointer-events: none; }
+  #closed { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; background: rgba(8, 11, 20, .88); color: #fff; text-align: center; padding: 2rem; }
+  #closed .big { font-size: clamp(3rem, 8vw, 7rem); }
+  #closed h2 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.4rem); }
   #side { position: relative; min-width: 0; background: var(--panel); display: flex; align-items: center; justify-content: center; padding: clamp(.75rem, 1.5vw, 1.5rem); text-align: center; overflow: hidden; }
   .view { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(.5rem, 1.2vh, 1rem); width: 100%; min-width: 0; }
   .view h2 { margin: 0; font-size: clamp(1.1rem, 1.8vw, 1.6rem); }
@@ -48,6 +52,8 @@
     <div id="portraitFrame34" aria-hidden="true"></div>
     <div id="portraitFrame916" aria-hidden="true"></div>
     <div id="count" class="count"></div>
+    <div id="counter" class="hidden">📸 0 heute</div>
+    <div id="closed" class="hidden"><div class="big">🌙</div><h2 id="closedText">Geschlossen</h2></div>
     <div id="flash" class="flash"></div>
     <span id="note" class="status err note hidden"></span>
   </section>
@@ -304,8 +310,9 @@
   }
 
   // ---------- Enter: Foto auslösen (Handy, falls verbunden, sonst Laptop-Kamera) ----------
+  let closedNow = false;
   async function shoot() {
-    if (busy) return;
+    if (busy || closedNow) return;
     busy = true;
     try {
       await WCU.countdown($("count"), CFG.COUNTDOWN);
@@ -315,8 +322,8 @@
         waiting = Date.now();
       } else {
         WCU.flash($("flash"));
-        const blob = await WCU.snapshot($("video"));
-        showPhoto(() => WCU.saveBlob(blob));
+        // Serie aufnehmen, der Server wählt das beste Bild; bei geschlossenen Augen einmal automatisch noch einmal
+        showPhoto(() => WCU.takeAndSave($("video"), () => { note("Augen zu? Noch ein Foto …"); WCU.flash($("flash")); }));
       }
     } catch (e) {
       note(e.message);
@@ -405,6 +412,13 @@
         setPhoto({ state: "none" });
       }
       triggerKey = s.trigger_key ? s.trigger_key.key : null;
+      closedNow = !!s.closed;
+      $("closed").classList.toggle("hidden", !closedNow);
+      if (closedNow) $("closedText").textContent = s.opens ? "Geschlossen. Wir öffnen um " + s.opens + " Uhr." : "Geschlossen.";
+      if (s.stats) {
+        $("counter").textContent = "📸 " + s.stats.taken + " heute";
+        $("counter").classList.toggle("hidden", !s.stats.taken);
+      }
       applyCameraSelection(s.camera_selection, s.phone);
       const commands = await WCU.laptopCommands();
       if (commands.commands.includes("shoot")) shoot();

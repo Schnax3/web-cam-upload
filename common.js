@@ -73,6 +73,28 @@
     );
   }
 
+  // Serie aus mehreren Standbildern (CONFIG.BURST, Standard 3) kurz hintereinander
+  async function snapshotBurst(video) {
+    const n = Math.max(1, Math.min(6, Number(CFG.BURST) || 1));
+    const blobs = [];
+    for (let i = 0; i < n; i++) {
+      if (i) await new Promise((r) => setTimeout(r, Number(CFG.BURST_GAP_MS) || 150));
+      blobs.push(await snapshot(video));
+    }
+    return blobs;
+  }
+
+  // Körper für eine Serie: je [4 Byte Länge, Big Endian][JPEG]
+  function packBurst(blobs) {
+    const parts = [];
+    blobs.forEach((b) => {
+      const len = new DataView(new ArrayBuffer(4));
+      len.setUint32(0, b.size);
+      parts.push(len.buffer, b);
+    });
+    return new Blob(parts, { type: "application/octet-stream" });
+  }
+
   // Countdown anzeigen (Element bekommt Zahlen), danach resolve
   async function countdown(el, seconds) {
     for (let i = seconds; i > 0; i--) {
@@ -130,6 +152,33 @@
     return json.token;
   }
 
+  // Serie (oder einzelnes Foto) der Laptop-Kamera speichern. Der Server wählt das beste Bild.
+  // Gibt {token} oder {retake: true} zurück (Augen geschlossen: einmal neu aufnehmen).
+  async function saveBlobs(blobs, canRetake) {
+    let res;
+    try {
+      res = await fetch(server() + "/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Burst": "1", "X-Can-Retake": canRetake ? "1" : "0" },
+        body: packBurst(blobs),
+      });
+    } catch (e) {
+      throw new Error("Foto konnte nicht gespeichert werden. Läuft foto_server.py?");
+    }
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !(json.token || json.retake)) throw new Error("Speichern fehlgeschlagen: " + (json.error || res.status));
+    return json;
+  }
+
+  // Aufnehmen und speichern, bei geschlossenen Augen einmal automatisch wiederholen. Gibt den Token zurück.
+  async function takeAndSave(video, onRetake) {
+    for (let attempt = 0; ; attempt++) {
+      const result = await saveBlobs(await snapshotBurst(video), attempt === 0);
+      if (result.token) return result.token;
+      if (onRetake) onRetake();
+    }
+  }
+
   // Link im QR-Code: GitHub-Pages-Seite, Abhol-Adresse und Token stehen hinter dem #
   // (der Teil nach # wird nie an einen Server geschickt)
   function viewerLink(publicUrl, token) {
@@ -158,7 +207,7 @@
 
   window.WCU = {
     server, startCamera, stopCamera, cameraDevices, reportCameraDevices, resetCameraSelection,
-    currentCameraId, snapshot, countdown, flash,
+    currentCameraId, snapshot, snapshotBurst, takeAndSave, saveBlobs, countdown, flash,
     serverInfo, serverStatus, laptopCommands, sendCmd, saveBlob, viewerLink, renderQR,
   };
 })();

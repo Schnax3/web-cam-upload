@@ -111,15 +111,83 @@
   }
 
   // ---------- Befehle vom Laptop ----------
-  async function shoot() {
-    flash();
-    const blob = await grab(CFG.MAX_SIZE, 0.94); // volle Qualität nur für das Foto
+  // Serie aufnehmen und senden. Der Server wählt das beste Bild; bei geschlossenen Augen kommt {retake:true}.
+  // Schlägt das Senden fehl (WLAN weg), bleibt die Serie in der Warteschlange und wird automatisch nachgesendet.
+  const queue = [];
+  let sending = false;
+
+  function packBurst(blobs) {
+    const parts = [];
+    blobs.forEach((b) => {
+      const len = new DataView(new ArrayBuffer(4));
+      len.setUint32(0, b.size);
+      parts.push(len.buffer, b);
+    });
+    return new Blob(parts, { type: "application/octet-stream" });
+  }
+
+  async function post(blobs, canRetake) {
     const r = await fetch("/phone/photo", {
       method: "POST",
-      headers: { "X-Key": key, "Content-Type": "image/jpeg" },
-      body: blob,
+      headers: { "X-Key": key, "Content-Type": "application/octet-stream", "X-Burst": "1", "X-Can-Retake": canRetake ? "1" : "0" },
+      body: packBurst(blobs),
     });
+    if (r.status === 403) throw Object.assign(new Error("Schlüssel falsch. Bitte QR-Code erneut scannen."), { fatal: true });
     if (!r.ok) throw new Error("Foto senden fehlgeschlagen (" + r.status + ")");
+    return r.json();
+  }
+
+  async function flushQueue() {
+    if (sending) return;
+    sending = true;
+    try {
+      while (queue.length) {
+        const item = queue[0];
+        if (Date.now() - item.time > 180000) { queue.shift(); note("Ein Foto war zu alt und wurde verworfen."); continue; }
+        try {
+          await post(item.blobs, false);
+          queue.shift();
+          note(queue.length ? "Foto nachgesendet ✓ (noch " + queue.length + ")" : "Foto gesendet ✓");
+        } catch (e) {
+          if (e.fatal) { queue.shift(); note(e.message); continue; }
+          note("Keine Verbindung. Foto wird nachgesendet …");
+          break;
+        }
+      }
+    } finally {
+      sending = false;
+    }
+  }
+  setInterval(flushQueue, 3000);
+
+  async function takeBurst() {
+    const n = Math.max(1, Math.min(6, Number(CFG.BURST) || 1));
+    const blobs = [];
+    for (let i = 0; i < n; i++) {
+      if (i) await new Promise((r) => setTimeout(r, Number(CFG.BURST_GAP_MS) || 150));
+      blobs.push(await grab(CFG.MAX_SIZE, 0.94)); // volle Qualität nur für das Foto
+    }
+    return blobs;
+  }
+
+  async function shoot() {
+    flash();
+    let blobs = await takeBurst();
+    for (let attempt = 0; ; attempt++) {
+      let result;
+      try {
+        result = await post(blobs, attempt === 0);
+      } catch (e) {
+        if (e.fatal) throw e;
+        queue.push({ blobs, time: Date.now() }); // später nachsenden
+        note("Keine Verbindung. Foto wird nachgesendet …");
+        return;
+      }
+      if (!result.retake) break;
+      note("Augen zu? Noch ein Foto …");
+      flash();
+      blobs = await takeBurst();
+    }
     note("Foto gesendet ✓");
   }
 
