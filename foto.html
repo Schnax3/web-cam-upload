@@ -11,9 +11,9 @@
   :root { --card: #171e30; --line: #26304a; }
   html { -webkit-text-size-adjust: 100%; }
   body { height: auto; min-height: 100%; padding: 0; }
-  .page { max-width: 34rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + .8rem) 1rem 1rem; display: flex; flex-direction: column; gap: 1rem; }
+  .page { max-width: 34rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + .5rem) .8rem .8rem; display: flex; flex-direction: column; gap: .6rem; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
-  h1 { margin: 0; font-size: 1.25rem; }
+  h1 { margin: 0; font-size: 1.1rem; }
 
   /* Restzeit */
   .timer { position: relative; overflow: hidden; border-radius: 999px; background: var(--card); padding: .35em .9em; font-size: .85rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
@@ -23,7 +23,7 @@
   @keyframes pulse { 50% { background: rgba(255, 84, 112, .18); } }
 
   /* Laden */
-  .skeleton { background: var(--card); border-radius: 18px; aspect-ratio: 4 / 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; overflow: hidden; position: relative; }
+  .skeleton { background: var(--card); border-radius: 18px; aspect-ratio: 16 / 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; overflow: hidden; position: relative; }
   .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .06) 50%, transparent 70%); animation: shimmer 1.6s infinite; }
   @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   .skeleton .emoji { font-size: 2.6rem; }
@@ -38,28 +38,32 @@
   .errorcard p { margin: 0; color: var(--muted); }
 
   /* Foto */
-  #stage { display: flex; flex-direction: column; gap: 1rem; padding-bottom: 6.5rem; }
+  #stage { display: flex; flex-direction: column; gap: .6rem; padding-bottom: 5.2rem; }
   .photo { display: flex; justify-content: center; }
-  #main { width: auto; height: auto; max-width: 100%; max-height: 62vh; max-height: 62dvh; border-radius: 14px; background: #000; display: block; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+  #main { width: auto; height: auto; max-width: 100%; max-height: 52vh; max-height: 52dvh; border-radius: 14px; background: #000; display: block; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
 
   /* Einstellungen */
-  .panel { background: var(--card); border-radius: 18px; padding: .9rem; display: flex; flex-direction: column; gap: .5rem; }
+  .panel { background: var(--card); border-radius: 16px; padding: .6rem; display: flex; flex-direction: column; gap: .4rem; }
+  .panel.slim { padding: .5rem .7rem; }
+  .acc summary { cursor: pointer; font-size: .85rem; font-weight: 600; color: var(--muted); padding: .35rem 0; list-style-position: inside; }
+  .acc[open] summary { color: var(--text); }
+  .acc > * + * { margin-top: .4rem; }
   .label { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: .4rem; }
   .label:first-child { margin-top: 0; }
   .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #0f1420; border-radius: 12px; padding: 3px; gap: 3px; }
-  .seg button { background: transparent; color: var(--muted); border-radius: 9px; padding: .6em .2em; font-size: .88rem; min-height: 44px; display: flex; flex-direction: column; align-items: center; gap: .15rem; line-height: 1.1; }
+  .seg button { background: transparent; color: var(--muted); border-radius: 9px; padding: .35em .2em; font-size: .8rem; min-height: 38px; display: flex; flex-direction: column; align-items: center; gap: .15rem; line-height: 1.1; }
   .seg button b { display: block; border: 2px solid currentColor; border-radius: 3px; }
   .seg button.active { background: var(--accent); color: #fff; }
   .tabs { display: flex; gap: .4rem; }
-  .tabs button { background: transparent; color: var(--muted); padding: .4em .9em; font-size: .85rem; border-radius: 999px; border: 1px solid var(--line); }
+  .tabs button { background: transparent; color: var(--muted); padding: .25em .8em; font-size: .8rem; border-radius: 999px; border: 1px solid var(--line); }
   .tabs button.active { background: #2b3550; color: var(--text); border-color: #2b3550; }
-  .filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; width: 100%; }
-  .filters button { background: transparent; padding: 0; border-radius: 12px; border: 3px solid transparent; color: var(--muted); font-size: .72rem; font-weight: 500; min-width: 0; }
+  .filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3rem; width: 100%; }
+  .filters button { background: transparent; padding: 0; border-radius: 12px; border: 2px solid transparent; color: var(--muted); font-size: .68rem; font-weight: 500; min-width: 0; }
   .filters button canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; border-radius: 9px; }
-  .filters button span { display: block; padding: .25rem 0 .3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .filters button span { display: block; padding: .1rem 0 .15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .filters button.active { border-color: var(--accent); color: var(--text); }
-  .chips { display: flex; flex-wrap: wrap; gap: .5rem; }
-  .chips button { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: .5em .9em; font-size: .88rem; border-radius: 999px; min-height: 40px; }
+  .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .chips button { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: .3em .7em; font-size: .8rem; border-radius: 999px; min-height: 34px; }
   .chips button::before { content: "○ "; }
   .chips button.on { background: rgba(255, 107, 61, .14); border-color: var(--accent); color: var(--text); }
   .chips button.on::before { content: "✓ "; color: var(--accent); }
@@ -67,12 +71,12 @@
   .note { color: var(--muted); font-size: .8rem; margin: 0; }
 
   /* feste Leiste unten */
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 1.4rem 1rem calc(env(safe-area-inset-bottom) + .8rem); background: linear-gradient(to top, var(--bg) 62%, rgba(15, 20, 32, 0)); }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 1rem .8rem calc(env(safe-area-inset-bottom) + .5rem); background: linear-gradient(to top, var(--bg) 62%, rgba(15, 20, 32, 0)); }
   .bar .in { max-width: 34rem; margin: 0 auto; display: flex; gap: .6rem; }
-  .bar button { font-size: 1.1rem; padding: .95em 1em; min-height: 54px; border-radius: 16px; }
+  .bar button { font-size: 1rem; padding: .7em 1em; min-height: 48px; border-radius: 14px; }
   .bar .primary { flex: 1; box-shadow: 0 6px 24px rgba(255, 107, 61, .35); }
   .bar .secondary { flex: 0 0 auto; }
-  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 6.2rem); transform: translate(-50%, 20px); background: #22304d; color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 5rem); transform: translate(-50%, 20px); background: #22304d; color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .photo .wrap { position: relative; display: inline-block; line-height: 0; max-width: 100%; touch-action: pan-y; }
   .photo .wrap #main { touch-action: inherit; }
@@ -125,12 +129,10 @@
     <p id="logoWarning" class="hint hidden" role="status">Das Logo konnte nicht geladen werden. Das Foto ist trotzdem vollständig, du kannst es ohne Logo speichern.</p>
 
     <div class="panel">
-      <div class="label">Format</div>
       <div id="formats" class="seg"></div>
-      <div class="label">Filter</div>
       <div id="filterTabs" class="tabs" role="tablist" aria-label="Filtergruppen"></div>
       <div id="filters" class="filters"></div>
-      <div class="label">Anpassen</div>
+      <details class="acc"><summary>Anpassen &amp; Zoom</summary>
       <div class="row"><label for="briRange">Helligkeit</label><input id="briRange" type="range" min="-50" max="50" value="0"></div>
       <div class="row"><label for="conRange">Kontrast</label><input id="conRange" type="range" min="-50" max="50" value="0"></div>
       <div class="row wrap2">
@@ -138,8 +140,8 @@
         <button id="zoomIn" class="mini" aria-label="Vergrößern">🔍 +</button>
         <button id="resetBtn" class="mini">↺ Zurücksetzen</button>
       </div>
-      <p class="note">Foto mit dem Finger verschieben, mit zwei Fingern zoomen. Im Querformat wechselt seitliches Wischen den Filter.</p>
-      <div class="label">Extras</div>
+      <p class="note">Foto verschieben, mit zwei Fingern zoomen. Im Querformat: seitlich wischen = Filter wechseln.</p>
+      </details>
       <div class="chips">
         <button id="logoBtn" class="hidden"></button>
         <button id="faceBtn" class="hidden"></button>
@@ -147,20 +149,19 @@
         <button id="cmpBtn"></button>
         <button id="typeBtn"></button>
       </div>
-      <p id="typeNote" class="note hidden">PNG ist verlustfrei, die Datei wird aber deutlich größer (mehrere MB).</p>
+      <p id="typeNote" class="note hidden">PNG: verlustfrei, aber mehrere MB groß.</p>
     </div>
 
-    <div id="fb" class="panel hidden">
-      <div class="label">Wie war's?</div>
-      <div class="row"><button id="fbUp" class="mini" aria-label="Hat mir gefallen">👍</button><button id="fbDown" class="mini" aria-label="Hat mir nicht gefallen">👎</button><span id="fbNote" class="note" role="status"></span></div>
+    <div id="fb" class="panel slim hidden">
+      <div class="row"><span class="label" style="margin:0">Wie war's?</span><button id="fbUp" class="mini" aria-label="Hat mir gefallen">👍</button><button id="fbDown" class="mini" aria-label="Hat mir nicht gefallen">👎</button><span id="fbNote" class="note" role="status"></span></div>
     </div>
-    <div id="consent" class="panel hidden">
+    <div id="consent" class="panel slim hidden">
       <label class="check"><input type="checkbox" id="consentBox"><span id="consentText"></span></label>
-      <p class="note">Ein Widerruf ist hier nur möglich, solange das Foto noch abrufbar ist (Zeit oben rechts). Sonst bitte am Stand melden.</p>
+      <p class="note">Widerruf nur, solange das Foto noch abrufbar ist, sonst am Stand melden.</p>
     </div>
-    <div id="links" class="panel hidden"><div class="label">Mehr zur Aktion</div><div id="linkList" class="linklist"></div></div>
+    <div id="links" class="hidden"><div id="linkList" class="linklist"></div></div>
 
-    <p class="hint">Hochkant ist ein Ausschnitt des Querbilds, die Gesichter bleiben im Bild. Das Foto wird nur kurze Zeit gespeichert und danach automatisch gelöscht.</p>
+    <p class="hint">Das Foto wird nach kurzer Zeit automatisch gelöscht.</p>
   </div>
 </div>
 
