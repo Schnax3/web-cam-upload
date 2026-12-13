@@ -9,16 +9,16 @@ window.CONFIG = {
   // (Normalfall: Laptop-Seite läuft auf http://localhost:8765/).
   LOCAL_SERVER: "",
 
-  // Maximale Foto-Kantenlänge in Pixeln. Die tatsächliche Kameraauflösung kann niedriger sein.
+  // Maximale gespeicherte Bildkante in Pixeln; dies begrenzt das Foto, nicht die Kameraauflösung.
   MAX_SIZE: 3840,
 
   // Countdown vor dem Foto in Sekunden (0 = sofort auslösen)
   COUNTDOWN: 3,
 
-  // Wie das Livebild in der linken Hälfte des Laptop-Bildschirms eingepasst wird:
-  // "cover"   = füllt die Hälfte, Ränder werden abgeschnitten (ähnelt dem Hochkant-Ausschnitt)
-  // "contain" = zeigt das ganze Bild genau wie im Foto, mit schwarzen Balken
-  VIEW_FIT: "cover",
+  // Wie das Livebild in den Vorschaubereich des Laptops eingepasst wird:
+  // "cover"   = füllt den Vorschaubereich, Ränder werden abgeschnitten
+  // "contain" = zeigt das ganze Bild unverzerrt, freie Flächen werden schwarz aufgefüllt
+  VIEW_FIT: "contain",
 
   // Serienbild: so viele Bilder werden bei jedem Auslösen kurz hintereinander aufgenommen, der Server wählt das
   // schärfste (und eines mit offenen Augen). 1 = aus. Mehr Bilder = etwas längere Aufnahme.

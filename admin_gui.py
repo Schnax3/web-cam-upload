@@ -5,6 +5,8 @@ Zeigt den Handy-Kopplungs-QR, den Status, alle gespeicherten Fotos (mit Vorschau
 und das Protokoll. Wird von foto_server.py im Hauptthread gestartet; Schließen des Fensters
 beendet (nach Rückfrage) den Server.
 """
+from __future__ import annotations
+
 import datetime
 import re
 import time
@@ -48,17 +50,22 @@ def js_key_for(event):
 
 
 def fmt_left(sec):
+    """Verbleibende Foto-Aufbewahrungszeit für die Tabelle als Minuten und Sekunden formatieren."""
     sec = max(0, int(sec))
     return f"{sec // 60}:{sec % 60:02d}"
 
 
 def fmt_size(n):
+    """Dateigröße kompakt für die Fotoliste im Admin-Fenster anzeigen."""
     return f"{n / 1024:.0f} KB" if n < 1024 * 1024 else f"{n / 1024 / 1024:.1f} MB"
 
 
 def run(api, auto_close_ms=None):
-    """api: snapshot() -> dict, delete(tokens|None) -> int, install(name) -> bool, title.
-    auto_close_ms: nur für Tests (Fenster nach dieser Zeit ohne Rückfrage schließen)."""
+    """Admin-Fenster mit den von foto_server bereitgestellten Server-Callbacks aufbauen.
+
+    Die Callbacks entkoppeln die Oberfläche von HTTP-Handlern und Serverzustand.
+    auto_close_ms dient nur dazu, das Fenster in UI-Tests ohne Eingabe zu schließen.
+    """
     try:
         root = tk.Tk()
     except tk.TclError as e:
@@ -76,8 +83,17 @@ def run(api, auto_close_ms=None):
             PILImage = ImageTk = None
 
     root.title("Admin – " + api.get("title", "Foto-Aktion"))
+<<<<<<< Updated upstream
     root.geometry("1080x800")
     root.minsize(860, 600)
+=======
+    screen_width = root.winfo_screenwidth()
+    screen_height = root.winfo_screenheight()
+    window_width = min(1080, max(600, screen_width - 40))
+    window_height = min(740, max(480, screen_height - 80))
+    root.geometry(f"{window_width}x{window_height}")
+    root.minsize(min(860, window_width), min(600, window_height))
+>>>>>>> Stashed changes
     root.configure(bg=BG)
     # Fenster in den Vordergrund holen (sonst liegt es leicht hinter dem Browser)
     root.lift()
@@ -120,6 +136,7 @@ def run(api, auto_close_ms=None):
     camera_lookup = {}
 
     def camera_choices(snapshot):
+        """Stabile Auswahl-IDs und lesbare Namen aus der aktuellen Geräteliste bilden."""
         choices = [
             ("auto", "Automatik (WLAN-Handy bevorzugen)"),
             ("wifi", "Handy über WLAN"),
@@ -133,6 +150,7 @@ def run(api, auto_close_ms=None):
         return choices
 
     def open_settings():
+        """Dialog zum Auswählen und Speichern der Startkamera öffnen."""
         try:
             snapshot = api["snapshot"]()
         except Exception as e:  # noqa: BLE001
@@ -166,6 +184,7 @@ def run(api, auto_close_ms=None):
         setting_combo.set(next((display for key, display in choices if key == saved), choices[0][1]))
 
         def save_settings():
+            """Standardkamera speichern; bei Fehler bleibt der Dialog geöffnet."""
             selection = lookup.get(setting_var.get())
             try:
                 if not selection:
@@ -363,9 +382,24 @@ def run(api, auto_close_ms=None):
     camera_hint = tk.Label(p_camera, text="Erlaube den Kamerazugriff auf der Laptop-Seite, um Kameras zu finden.",
                            bg=PANEL, fg=MUTED, wraplength=250, justify="left", font=("Segoe UI", 9))
     camera_hint.pack(anchor="w", pady=(6, 0))
+    display_layout_choices = (
+        ("Automatisch (größtes Bild)", "auto"),
+        ("Manuell: rechts", "side"),
+        ("Manuell: unten", "bottom"),
+    )
+    display_layout_lookup = {label: layout for label, layout in display_layout_choices}
+    display_layout_var = tk.StringVar()
+    tk.Label(p_camera, text="QR-Code und Fotoanzeige", bg=PANEL, fg=MUTED,
+             font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 2))
+    display_layout_combo = ttk.Combobox(
+        p_camera, textvariable=display_layout_var, state="readonly",
+        values=[label for label, _ in display_layout_choices],
+    )
+    display_layout_combo.pack(fill="x")
     last_shoot = {"at": 0.0}
 
     def trigger_shoot(_event=None):
+        """Enter und Schaltfläche entprellen, damit Tastaturwiederholung keine Fotos stapelt."""
         now = time.monotonic()
         if now - last_shoot["at"] < 0.6:
             return "break"
@@ -448,6 +482,7 @@ def run(api, auto_close_ms=None):
               if trig["learning"] else trigger_shoot(e))
 
     def select_camera(_event=None):
+        """Die im Hauptfenster gewählte temporäre Kameraquelle aktivieren."""
         selection = camera_lookup.get(camera_var.get())
         if selection:
             try:
@@ -456,6 +491,17 @@ def run(api, auto_close_ms=None):
                 messagebox.showerror("Kamera", str(e), parent=root)
 
     camera_combo.bind("<<ComboboxSelected>>", lambda e: (select_camera(e), root.focus_set()))
+
+    def select_display_layout(_event=None):
+        """Die Laptop-Seitenleiste automatisch oder an einer festen Position anzeigen."""
+        layout = display_layout_lookup.get(display_layout_var.get())
+        if layout:
+            try:
+                api["set_display_layout"](layout)
+            except ValueError as e:
+                messagebox.showerror("Laptop-Anzeige", str(e), parent=root)
+
+    display_layout_combo.bind("<<ComboboxSelected>>", select_display_layout)
 
     p_url = panel(left, "Abhol-Adresse")
     p_url.pack(fill="x", pady=(12, 0))
@@ -492,14 +538,35 @@ def run(api, auto_close_ms=None):
     sb = ttk.Scrollbar(tree_wrap, orient="vertical", command=tree.yview)
     sb.grid(row=0, column=1, sticky="ns")
     tree.configure(yscrollcommand=sb.set)
+<<<<<<< Updated upstream
     preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED, width=30,
                        font=("Segoe UI", 9))
+=======
+    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED,
+                       font=("Segoe UI", 9), justify="center", wraplength=240, anchor="center")
+>>>>>>> Stashed changes
     preview.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
+    preview_layout: dict[str, bool | None] = {"side_by_side": None}
+
+    def update_preview_layout(_event=None):
+        """Bei wenig Platz die Vorschau unter statt neben der Fotoliste anordnen."""
+        side_by_side = tree_wrap.winfo_width() >= 700
+        if preview_layout["side_by_side"] == side_by_side:
+            return
+        preview_layout["side_by_side"] = side_by_side
+        if side_by_side:
+            preview.grid_configure(row=0, column=2, columnspan=1, padx=(10, 0), pady=0)
+        else:
+            preview.grid_configure(row=1, column=0, columnspan=3, padx=0, pady=(8, 0))
+
+    tree_wrap.bind("<Configure>", update_preview_layout)
+    tree_wrap.after_idle(update_preview_layout)
     keep: dict[str, object | None] = {"img": None}
 
     paths = {}
 
     def show_preview(_e=None):
+        """Nur das gewählte Foto als Vorschau laden und die Tk-Bildreferenz behalten."""
         sel = tree.selection()
         keep["img"] = None
         if not sel:
@@ -510,7 +577,14 @@ def run(api, auto_close_ms=None):
             return
         try:
             im = PILImage.open(paths[sel[0]])
-            im.thumbnail((300, 260))
+            available_width = tree_wrap.winfo_width()
+            if preview_layout["side_by_side"]:
+                available_width -= 340
+            else:
+                available_width -= 20
+            max_width = max(200, min(500, available_width))
+            max_height = max(180, min(420, tree_wrap.winfo_height() - 20))
+            im.thumbnail((max_width, max_height))
             keep["img"] = ImageTk.PhotoImage(im)
             preview.configure(image=keep["img"], text="")
         except Exception:  # noqa: BLE001
@@ -534,6 +608,7 @@ def run(api, auto_close_ms=None):
         return False
 
     def delete_selected():
+        """Gewählte Foto-Token löschen und die Ansicht danach aktualisieren."""
         sel = list(tree.selection())
         if not sel:
             messagebox.showinfo("Löschen", "Bitte zuerst ein oder mehrere Fotos in der Liste auswählen.", parent=root)
@@ -544,6 +619,7 @@ def run(api, auto_close_ms=None):
         refresh(once=True)
 
     def delete_all():
+        """Vor dem Löschen aller Fotos warnen, da dadurch bestehende QR-Links ungültig werden."""
         if messagebox.askyesno("Alle Fotos löschen",
                                "Wirklich alle gespeicherten Fotos löschen?\nBereits gescannte QR-Codes funktionieren dann nicht mehr.",
                                parent=root) and pin_ok():
@@ -572,6 +648,7 @@ def run(api, auto_close_ms=None):
     qr_state = {"url": object()}
 
     def draw_qr(url):
+        """Die aktuelle Handy-Kopplungsadresse als scharfe schwarze Module zeichnen."""
         qr_canvas.delete("all")
         if not url:
             qr_canvas.create_text(QR // 2, QR // 2, text="Keine WLAN-Adresse gefunden.\nServer mit --lan-ip starten.",
@@ -597,6 +674,7 @@ def run(api, auto_close_ms=None):
     state = {"last_log": 0, "photos_key": None, "after": None}
 
     def refresh(once=False):
+        """Status, Kameraauswahl und Fotos aktualisieren sowie nur neue Protokollzeilen anhängen."""
         try:
             s = api["snapshot"]()
         except Exception as e:  # noqa: BLE001
@@ -620,6 +698,10 @@ def run(api, auto_close_ms=None):
             selected_camera = s.get("camera_selection", "auto")
             camera_var.set(next((display for key, display in choices if key == selected_camera),
                                 choices[0][1]))
+            selected_layout = s.get("display_layout", "auto")
+            display_layout_var.set(next((label for label, layout in display_layout_choices
+                                         if layout == selected_layout),
+                                        display_layout_choices[0][0]))
             camera_hint.configure(
                 text=("Laptop-/USB-Kameras erscheinen hier. Für das WLAN-Handy den QR-Code scannen."
                       if s.get("camera_devices") else
@@ -668,6 +750,7 @@ def run(api, auto_close_ms=None):
             state["after"] = root.after(1000, refresh)
 
     def on_close():
+        """Vor dem Schließen des Admin-Fensters und des Servers eine Bestätigung verlangen."""
         if messagebox.askyesno("Beenden", "Server beenden?\nDann sind Laptop-Seite und Foto-Abholung nicht mehr erreichbar.", parent=root):
             root.destroy()
 

@@ -1,6 +1,7 @@
 // Gemeinsame Funktionen für die Laptop-Seite (laptop.html)
 (function () {
   const CFG = window.CONFIG;
+  // Der aktive Stream wird hier gespeichert, damit ein Kamerawechsel das vorige Gerät beendet.
   let currentStream = null;
 
   // Adresse des Foto-Servers (leer = gleicher Server wie die Seite)
@@ -22,15 +23,23 @@
       audio: false,
     };
     currentStream = await navigator.mediaDevices.getUserMedia(constraints);
-    video.srcObject = currentStream;
-    await video.play();
+    try {
+      video.srcObject = currentStream;
+      await video.play();
+    } catch (error) {
+      stopCamera();
+      video.srcObject = null;
+      throw error;
+    }
   }
 
   function cameraDevices() {
+    // Browser zeigen Gerätenamen eventuell erst nach erteilter Kamerafreigabe an.
     return navigator.mediaDevices.enumerateDevices()
       .then((devices) => devices.filter((device) => device.kind === "videoinput"));
   }
 
+  // Nur Video-IDs und Namen melden; der Server nutzt sie für die Kameraauswahl im Admin-Fenster.
   async function reportCameraDevices(devices) {
     const r = await fetch(server() + "/camera-devices", {
       method: "POST",
@@ -115,6 +124,7 @@
   }
 
   // ---------- Foto-Server ----------
+  // Kleine JSON-Statusantworten ohne Cache lesen, damit keine veralteten Werte verwendet werden.
   async function getJson(path) {
     const r = await fetch(server() + path, { cache: "no-store" });
     if (!r.ok) throw new Error("Server antwortet nicht richtig (" + r.status + ").");
@@ -191,7 +201,7 @@
     qr.addData(text);
     qr.make();
     const n = qr.getModuleCount();
-    const m = 2; // ruhige Zone
+    const m = 2; // Ruhigen Rand lassen, damit Scanner die QR-Code-Kanten erkennen.
     let d = "";
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {

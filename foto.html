@@ -194,6 +194,7 @@
   const logos = { quer: null, hochkant: null };
   // Ergebnis: "ok", "fehlt" (Datei gibt es nicht: dann einfach kein Logo, keine Warnung) oder "fehler"
   async function loadLogo(kind) {
+    // Lokale SVG-Datei über den Fotoserver laden, damit sie nicht auf Pages veröffentlicht werden muss.
     let objectUrl;
     try {
       const ctrl = new AbortController();
@@ -247,6 +248,7 @@
   function drawLogo(ctx, w, h) {
     const logo = logoFor(w, h);
     if (!logo || !logoOn) return;
+    // Den Ausschnitt vollständig bedecken; transparente SVG-Flächen lassen das Foto durchscheinen.
     const s = Math.max(w / logo.naturalWidth, h / logo.naturalHeight); // füllt das Bild komplett
     const sw = w / s, sh = h / s;
     ctx.drawImage(logo, (logo.naturalWidth - sw) / 2, (logo.naturalHeight - sh) / 2, sw, sh, 0, 0, w, h);
@@ -316,6 +318,7 @@
 
   // Pixel-Berechnung (läuft überall, auch auf iPhones ohne canvas-filter)
   function applyFilter(imageData, f) {
+    // RGBA-Pixel verarbeiten, damit die Effekte auch ohne browserspezifische Canvas-Filter funktionieren.
     const d = imageData.data, w = imageData.width, h = imageData.height;
     const gray = f.gray || 0, sepia = f.sepia || 0, sat = f.sat == null ? 1 : f.sat;
     const contrast = f.contrast == null ? 1 : f.contrast, bright = f.bright == null ? 1 : f.bright;
@@ -415,6 +418,7 @@
   const server = params.get("s") || "";
   const token = params.get("t") || "";
 
+  // Der URL-Fragmentteil enthält die Freigabe; nur HTTPS-Adressen und gültige Foto-Token akzeptieren.
   let serverUrl;
   try { serverUrl = new URL(server); } catch (e) { serverUrl = null; }
   if (!serverUrl || serverUrl.protocol !== "https:" || !/^[A-Za-z0-9_-]{16,64}$/.test(token)) {
@@ -427,6 +431,7 @@
   const orig = document.createElement("canvas");
   const main = $("main");
 
+<<<<<<< Updated upstream
   // ---------- Rand und Beschriftung (wie bei Sofortbildern) ----------
   // Text und Datum sind fest eingebaut (Text: FRAME_TEXT in config.js), Besucher können den Rand nur an- oder ausschalten.
   const CFG = Object.assign({}, window.CONFIG || {});
@@ -467,6 +472,24 @@
       while (ctx.measureText(line.t).width > target.width - 2 * side && size > 8) { size *= 0.92; ctx.font = Math.round(size) + "px " + family; }
       ctx.fillText(line.t, cx, ys[i]);
     });
+=======
+  function render() {
+    // Eine Größenänderung leert das Canvas; deshalb jede Bearbeitung vom unveränderten Original zeichnen.
+    const c = cropRect(orig.width, orig.height, FORMATS[curFormat].ratio);
+    main.width = c.w;
+    main.height = c.h;
+    const ctx = main.getContext("2d");
+    ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
+    if (FILTERS[curFilter].name !== "Original") {
+      ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
+    }
+    const lb = $("logoBtn");
+    lb.classList.toggle("hidden", !logoFor(c.w, c.h));
+    lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
+    drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
+    [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
+    [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
+>>>>>>> Stashed changes
   }
 
   let photoDims = { w: 0, h: 0 }; // Größe des Fotos ohne Rand (bestimmt, ob das Quer- oder Hochkant-Logo gilt)
@@ -664,6 +687,7 @@
   $("frameBtn").addEventListener("click", () => { frameOn = !frameOn; render(); });
 
   function buildFormatButtons() {
+    // Formatwechsel ändern nur den Ausschnitt, nicht das Original; Besucher können frei wechseln.
     FORMATS.forEach((f, i) => {
       const b = document.createElement("button");
       const icon = document.createElement("b"); // kleines Rechteck im Seitenverhältnis des Formats
@@ -723,9 +747,15 @@
 
   // Restzeit oben rechts: grün, ab 2 Minuten orange, ab 1 Minute rot und pulsierend
   function startExpiry(sec) {
+<<<<<<< Updated upstream
     const start = Date.now(), total = Math.max(1, sec);
     const end = start + sec * 1000;
     const el = $("timer");
+=======
+    // Die geladene Kopie bleibt nach Ablauf speicherbar; die Seite weist auf den abgelaufenen Link hin.
+    const end = Date.now() + sec * 1000;
+    const el = $("expiry");
+>>>>>>> Stashed changes
     const tick = () => {
       const left = Math.max(0, Math.round((end - Date.now()) / 1000));
       el.classList.remove("hidden");
@@ -744,6 +774,7 @@
 
   // Foto laden und den Fortschritt anzeigen (bei langsamer Verbindung sieht man, dass es weitergeht)
   async function readWithProgress(res) {
+    // Antwort in Blöcken lesen, damit langsame Verbindungen den Ladefortschritt anzeigen.
     const total = parseInt(res.headers.get("Content-Length") || "", 10);
     const hint = document.querySelector("#loading .hint");
     $("loadBar").style.width = "8%";
@@ -880,10 +911,12 @@
   })();
 
   async function load() {
+    // Foto per Token und lokale Overlays laden, bevor der Bildeditor aufgebaut wird.
     let blob;
+    let timer;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 120000);
+      timer = setTimeout(() => ctrl.abort(), 120000);
       const res = await fetch(serverUrl.origin + "/img/" + encodeURIComponent(token), {
         headers: { "ngrok-skip-browser-warning": "1" },
         cache: "no-store",
@@ -892,17 +925,27 @@
       if (res.status === 404) return showError("Die Fotos werden nach kurzer Zeit gelöscht. Komm gern wieder an den Stand für ein neues Foto!", "gone");
       if (!res.ok) return showError("Das Foto konnte nicht geladen werden (Fehler " + res.status + ").", "other");
       blob = await readWithProgress(res);
+<<<<<<< Updated upstream
       clearTimeout(timer);
       faces = (res.headers.get("X-Faces") || "").split(";").filter(Boolean).map((t) => {
         const [x, y, w, h] = t.split(",").map(Number);
         return { x: x, y: y, w: w, h: h };
       }).filter((f) => [f.x, f.y, f.w, f.h].every((v) => isFinite(v) && v >= 0 && v <= 1) && f.w > 0 && f.h > 0);
+=======
+>>>>>>> Stashed changes
       const left = parseInt(res.headers.get("X-Expires-In") || "", 10);
       if (left >= 0) startExpiry(left);
     } catch (e) {
       return showError(e && e.name === "AbortError"
+<<<<<<< Updated upstream
         ? "Das Laden dauert zu lange, die Verbindung ist zu langsam. Bitte noch einmal versuchen."
         : "Der Foto-Server ist gerade nicht erreichbar. Bitte noch einmal versuchen.", "net");
+=======
+        ? "Das Laden dauert zu lange (Verbindung zum Foto-Server zu langsam). Bitte Seite neu laden."
+        : "Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
+    } finally {
+      clearTimeout(timer);
+>>>>>>> Stashed changes
     }
     const [logosLoaded] = await Promise.all([Promise.all([loadLogo("quer"), loadLogo("hochkant")]), loadProfile()]);
     $("logoWarning").classList.toggle("hidden", !logosLoaded.includes("fehler"));
@@ -927,12 +970,14 @@
 
   // ---------- Herunterladen / Teilen ----------
   function currentBlob() {
+    // Aktuelles Canvas samt Ausschnitt, Filter und optionalem Logo im gewählten Format kodieren.
     return new Promise((resolve) => fileType === "png" ? main.toBlob(resolve, "image/png") : main.toBlob(resolve, "image/jpeg", 0.92));
   }
   function slug(s) {
     return s.toLowerCase().replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   }
   function fileName() {
+    // Bearbeitungen im Dateinamen nennen, damit Filter und logo-freie Downloads unterscheidbar sind.
     const filter = curFilter === 0 ? "" : "-" + slug(FILTERS[curFilter].name);
     const noLogo = !logoOn && logoFor(photoDims.w, photoDims.h) ? "-ohne-logo" : "";
     const rand = frameOn && frameAvailable() ? "-rand" : "";

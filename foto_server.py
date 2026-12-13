@@ -87,6 +87,8 @@ def say(*parts):
 
 
 class State:
+    """Prozessweiter Zustand für Anfrage-Threads, Tunnel-Worker und Admin-Fenster."""
+
     http_port = 8765
     phone_port = 8766
     tls = False
@@ -100,16 +102,17 @@ class State:
     public_url = None
     pages_origin = "https://schnax3.github.io"
     key = ""
-    lan_ip = None
+    lan_ip: str | None = None
     stopping = False
     cond = threading.Condition()
     phone_seen = 0.0
-    frame = None
+    frame: bytes | None = None
     frame_id = 0
     cmds = []
     camera_devices = []
     camera_selection = "auto"
     default_camera_selection = "auto"
+<<<<<<< Updated upstream
     trigger_key = None   # Funk-Auslöser: {"key": JS-Tastenname, "keysym": Tk-Name, "label": Anzeige} oder None
     remote_key = ""      # Schlüssel der Fernsteuerungs-Seite (aus dem Handy-Schlüssel abgeleitet)
     base_ttl = 10 * 60   # Aufbewahrungszeit aus --ttl (ein Profil kann sie überschreiben)
@@ -122,19 +125,24 @@ class State:
     profile_data = {}
     consent_dir = DATA_DIR / "consent"
     stats = {"taken": 0, "picked": set(), "up": 0, "down": 0, "voted": set(), "consent": 0}
+=======
+    display_layout = "auto"
+>>>>>>> Stashed changes
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
-    last_token = None    # letztes Foto vom Handy (zusammen mit seq)
-    latest_token = None  # zuletzt gespeichertes Foto, egal von welcher Kamera
-    tunnel_proc = None
+    last_token: str | None = None  # letztes Foto vom Handy (zusammen mit seq)
+    latest_token: str | None = None  # zuletzt gespeichertes Foto, egal von welcher Kamera
+    tunnel_proc: subprocess.Popen[str] | None = None
 
 
 def phone_connected():
+    """Handy nur dann als verbunden ansehen, wenn aktuelle Vorschaubilder eintreffen."""
     return (time.time() - State.phone_seen) < PHONE_TIMEOUT
 
 
 def lan_url():
+    """Kopplungsadresse samt geheimem Schlüssel für den Admin-QR-Code bilden."""
     if not State.lan_ip:
         return None
     scheme = "https" if State.tls else "http"
@@ -397,14 +405,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- Helfer ----------
     def setup(self):
+        """TLS-Handshake mit kurzem Timeout im jeweiligen Anfrage-Thread ausführen."""
         if isinstance(self.request, ssl.SSLSocket):
             self.request.settimeout(10)
             self.request.do_handshake()  # Fehler (z. B. Zertifikat abgelehnt) landen leise in handle_error
         super().setup()
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args):
+        """Die standardmäßige Protokollausgabe jedes HTTP-Aufrufs unterdrücken."""
         return
 
+    # Anfragen klassifizieren, bevor lokale, WLAN- oder Tunnelrechte geprüft werden.
     def kind(self):
         """'local' (Laptop selbst), 'lan' (Gerät im WLAN) oder 'remote' (Tunnel/Internet)."""
         if getattr(self.server, "force_remote", False):  # eigener Port nur für Tunnel: immer „von außen“
@@ -424,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
     def host_ok(self, kind):
         """Schutz vor DNS-Rebinding: Host muss localhost bzw. eine IP-Adresse (mit Port) sein."""
         host = (self.headers.get("Host") or "").lower()
-        port = self.server.server_address[1]
+        port = getattr(self.server, "server_port", 0)
         if kind == "local":
             return host in (f"127.0.0.1:{port}", f"localhost:{port}")
         return re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}:%d" % port, host) is not None
@@ -438,9 +449,11 @@ class Handler(BaseHTTPRequestHandler):
         return u.scheme in ("http", "https") and u.netloc.lower() == (self.headers.get("Host") or "").lower()
 
     def local_only(self):
+        """Steuerungs-Endpunkte nur für den lokalen Browser auf dem Laptop freigeben."""
         return self.kind() == "local" and self.host_ok("local") and self.origin_ok()
 
     def phone_ok(self):
+        """Für Handy-Uploads lokale/WLAN-Herkunft und Kopplungsschlüssel verlangen."""
         k = self.kind()
         if k not in ("local", "lan") or not self.host_ok(k) or not self.origin_ok():
             return False
@@ -461,6 +474,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Expose-Headers", "X-Expires-In, X-Faces, Content-Length")
 
     def reply(self, code, body=b"", ctype="application/json"):
+        """Begrenzte Antwort schreiben und Zusatzheader nur für diese Antwort verwenden."""
         self.send_response(code)
         self.cors()
         self.send_header("Content-Type", ctype)
@@ -482,6 +496,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(code, json.dumps(obj).encode())
 
     def read_body(self, limit):
+        """Anfragetext nur bei positiver, zulässiger deklarierter Größe lesen."""
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -495,6 +510,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def read_jpeg(self, limit):
+        """Größenlimit des Endpunkts anwenden und Nicht-JPEG-Daten zurückweisen."""
         data = self.read_body(limit)
         if data is None:
             return None
@@ -514,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
             t0 = time.time()
             img = Image.open(io.BytesIO(data))
             img = img.convert("RGB")
-            img.thumbnail((State.visitor_size, State.visitor_size), Image.LANCZOS)  # nur verkleinern
+            img.thumbnail((State.visitor_size, State.visitor_size), Image.Resampling.LANCZOS)  # nur verkleinern
             buf = io.BytesIO()
             img.save(buf, "WEBP", quality=State.visitor_quality, method=4)
             out = buf.getvalue()
@@ -525,6 +541,7 @@ class Handler(BaseHTTPRequestHandler):
             say(f"  (keine Abruf-Kopie: {e})")
 
     @staticmethod
+<<<<<<< Updated upstream
     def write_sidecars(token, analysis, burst=1):
         """Gesichter (für den Hochkant-Ausschnitt) und Schärfe-Werte neben dem Foto ablegen."""
         if not analysis:
@@ -571,6 +588,10 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def save_photo(data, src="laptop", analysis=None, burst=1):
+=======
+    def save_photo(data, src="laptop"):
+        """Original in voller Auflösung speichern und ein nicht erratbares Abhol-Token zurückgeben."""
+>>>>>>> Stashed changes
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
@@ -585,6 +606,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- Anfragen ----------
     def do_OPTIONS(self):
+        """Browser-Preflight für die Fotoansicht auf GitHub Pages beantworten."""
         self.send_response(204)
         self.cors()
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -594,6 +616,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        """Lokale Steuerung/Status, private Dateien und per Token geschützte Fotos bereitstellen."""
         path = urlparse(self.path).path
 
         if path == "/info":
@@ -609,13 +632,20 @@ class Handler(BaseHTTPRequestHandler):
                 latest = State.latest_token
                 if latest and not (State.photos / f"{latest}.jpg").is_file():
                     latest = None  # inzwischen abgelaufen
+                token = State.last_token
+                if token and not (State.photos / f"{token}.jpg").is_file():
+                    token = None
                 return self.reply_json(200, {
-                    "phone": phone_connected(), "seq": State.seq, "token": State.last_token,
+                    "phone": phone_connected(), "seq": State.seq, "token": token,
                     "latest": latest, "tunnel": State.public_url is not None,
                     "camera_selection": State.camera_selection,
+<<<<<<< Updated upstream
                     "trigger_key": State.trigger_key,
                     "closed": not open_now(), "opens": opens_text(),
                     "stats": stats_public(),
+=======
+                    "display_layout": State.display_layout,
+>>>>>>> Stashed changes
                 })
 
         if path == "/laptop-commands":
@@ -660,7 +690,12 @@ class Handler(BaseHTTPRequestHandler):
 
         m = re.fullmatch(r"/logo/(quer|hochkant)\.svg", path)
         if m:
+<<<<<<< Updated upstream
             logo_path = logo_file(m.group(1))
+=======
+            # Über den Tunnel nur diese beiden Logos bereitstellen, keine beliebigen Dateien.
+            logo_path = ROOT / f"logo-{m.group(1)}.svg"
+>>>>>>> Stashed changes
             try:
                 data = logo_path.read_bytes()
             except OSError:
@@ -670,6 +705,7 @@ class Handler(BaseHTTPRequestHandler):
 
         m = re.fullmatch(r"/img/([^/]+)", path)
         if m:
+            # Nur das zufällige Token berechtigt zum Abruf; die Original-JPEG-Datei bestimmt den Ablauf.
             token = m.group(1)
             if not TOKEN_RE.match(token):
                 return self.reply_json(404, {"error": "nicht gefunden"})
@@ -715,6 +751,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply_json(404, {"error": "nicht gefunden"})
 
     def stream(self):
+        """Jeweils das neueste Handybild als MJPEG senden und alte Warteschlangen-Frames verwerfen."""
         self.send_response(200)
         self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
         self.send_header("Cache-Control", "no-store")
@@ -739,7 +776,27 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_POST(self):
+        """Kameraberichte, Laptop-/Handy-Uploads und Auslösebefehle prüfen und verarbeiten."""
         path = urlparse(self.path).path
+
+        if path == "/client-error":
+            if not self.local_only():
+                return self.reply_json(403, {"error": "nur lokal"})
+            body = self.read_body(2048)
+            if body is None:
+                return
+            try:
+                payload = json.loads(body)
+            except (ValueError, TypeError):
+                return self.reply_json(400, {"error": "ungültige Fehlermeldung"})
+            message = payload.get("message") if isinstance(payload, dict) else None
+            if not isinstance(message, str):
+                return self.reply_json(400, {"error": "ungültige Fehlermeldung"})
+            message = "".join(char for char in message if char >= " " and char != "\x7f").strip()[:500]
+            if not message:
+                return self.reply_json(400, {"error": "leere Fehlermeldung"})
+            say(f"!! Laptop-Seite: {message}")
+            return self.reply_json(200, {"ok": True})
 
         if path == "/camera-devices":
             if not self.local_only():
@@ -915,10 +972,11 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     """HTTP-Server, optional mit TLS (Handshake erst im Verbindungs-Thread, blockiert also nie den Annahme-Thread)."""
-    ctx = None
+    ctx: ssl.SSLContext | None = None
     force_remote = False
 
     def get_request(self):
+        """Verbindungen um TLS erweitern, ohne den Annahme-Thread am Handshake zu blockieren."""
         sock, addr = super().get_request()
         if self.ctx:
             sock = self.ctx.wrap_socket(sock, server_side=True, do_handshake_on_connect=False)
@@ -932,17 +990,25 @@ class Server(ThreadingHTTPServer):
 
 
 def cleanup_loop():
+    """Abgelaufene Originale und Abrufkopien löschen und Verbindungswechsel des Handys protokollieren."""
     while not State.stopping:
         now = time.time()
         if State.photos.is_dir():
+<<<<<<< Updated upstream
             n = 0
             for f in [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)]:
+=======
+            expired = set()
+            for f in list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp")):
+>>>>>>> Stashed changes
                 try:
                     if now - f.stat().st_mtime > State.ttl:
                         f.unlink()
-                        n += 1
+                        if f.suffix == ".jpg":
+                            expired.add(f.stem)
                 except OSError:
                     pass
+<<<<<<< Updated upstream
             if n:
                 say(f"  {n} abgelaufene(s) Foto(s) gelöscht")
         is_open = open_now()
@@ -950,6 +1016,10 @@ def cleanup_loop():
             say("Geschlossen: alle Fotos werden gelöscht")
             admin_delete(None)
         State.was_open = is_open
+=======
+            if expired:
+                say(f"  {len(expired)} abgelaufene(s) Foto(s) gelöscht")
+>>>>>>> Stashed changes
         on = phone_connected()
         if on != State.was_phone:
             State.was_phone = on
@@ -959,12 +1029,11 @@ def cleanup_loop():
 
 # ---------- Netzwerk ----------
 def detect_lan_ip():
+    """Adresse der Standardroute ermitteln, ohne Netzwerkdaten zu übertragen."""
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))  # es wird nichts gesendet, nur die Route bestimmt
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))  # es wird nichts gesendet, nur die Route bestimmt
+            return sock.getsockname()[0]
     except OSError:
         pass
     try:
@@ -974,7 +1043,12 @@ def detect_lan_ip():
 
 
 def load_key(cli_key):
+<<<<<<< Updated upstream
     f = DATA_DIR / ".pairkey"
+=======
+    """Geprüften Schlüssel aus der Kommandozeile nutzen oder lokalen Schlüssel laden/erzeugen."""
+    f = ROOT / ".pairkey"
+>>>>>>> Stashed changes
     if cli_key:
         if not KEY_RE.match(cli_key):
             sys.exit("--key: nur Buchstaben, Ziffern, _ und -, 6 bis 64 Zeichen")
@@ -983,13 +1057,17 @@ def load_key(cli_key):
         k = f.read_text().strip()
         if KEY_RE.match(k):
             return k
-    except OSError:
+        if k:
+            say("!! Ungültiger Kopplungsschlüssel wird neu erstellt.")
+    except FileNotFoundError:
         pass
+    except OSError as e:
+        say(f"!! Kopplungsschlüssel konnte nicht gelesen werden: {e}")
     k = secrets.token_urlsafe(9)
     try:
         f.write_text(k)
-    except OSError:
-        pass
+    except OSError as e:
+        say(f"!! Kopplungsschlüssel konnte nicht gespeichert werden; er ändert sich beim nächsten Start: {e}")
     return k
 
 
@@ -1038,11 +1116,11 @@ def ensure_tkinter(auto_install=True):
     cmds = []
     ver = f"{sys.version_info.major}.{sys.version_info.minor}"
     if sys.platform.startswith("linux") and shutil.which("apt-get"):
-        pre = [] if (hasattr(os, "geteuid") and os.geteuid() == 0) else (["sudo", "-n"] if shutil.which("sudo") else None)
+        pre = [] if getattr(os, "geteuid", lambda: -1)() == 0 else (["sudo", "-n"] if shutil.which("sudo") else None)
         if pre is not None:
             cmds.append(pre + ["apt-get", "install", "-y", "python3-tk"])
     elif sys.platform.startswith("linux") and shutil.which("dnf"):
-        cmds.append(([] if (hasattr(os, "geteuid") and os.geteuid() == 0) else ["sudo", "-n"]) + ["dnf", "install", "-y", "python3-tkinter"])
+        cmds.append(([] if getattr(os, "geteuid", lambda: -1)() == 0 else ["sudo", "-n"]) + ["dnf", "install", "-y", "python3-tkinter"])
     elif sys.platform == "darwin" and shutil.which("brew"):
         cmds.append(["brew", "install", f"python-tk@{ver}"])
     for cmd in cmds:
@@ -1113,6 +1191,7 @@ CF_ASSETS = {
 
 
 def find_cloudflared():
+    """cloudflared im PATH oder im lokalen bin-Ordner der Anwendung finden."""
     exe = shutil.which("cloudflared")
     if exe:
         return exe
@@ -1121,6 +1200,7 @@ def find_cloudflared():
 
 
 def find_ngrok():
+    """ngrok im PATH, App-bin-Ordner oder WinGet-Paketordner des Benutzers finden."""
     exe = shutil.which("ngrok")
     if exe:
         return exe
@@ -1143,7 +1223,7 @@ def install_cloudflared():
     """Lädt cloudflared von der offiziellen GitHub-Release-Seite nach ./bin. Gibt den Pfad oder None."""
     arch = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64",
             "armv7l": "arm", "armv6l": "arm", "i386": "386", "i686": "386", "x86": "386"}.get(platform.machine().lower())
-    asset = CF_ASSETS.get((platform.system().lower(), arch))
+    asset = CF_ASSETS.get((platform.system().lower(), arch)) if arch is not None else None
     if not asset:
         say(f"!! Für dieses System ({platform.system()} {platform.machine()}) gibt es keinen automatischen Download.")
         return None
@@ -1172,7 +1252,10 @@ def install_cloudflared():
                 member = next((m for m in tf.getmembers() if Path(m.name).name == "cloudflared" and m.isfile()), None)
                 if member is None:
                     raise RuntimeError("cloudflared nicht im Archiv gefunden")
-                with tf.extractfile(member) as src, open(target, "wb") as dst:
+                src = tf.extractfile(member)
+                if src is None:
+                    raise RuntimeError("cloudflared konnte nicht aus dem Archiv extrahiert werden (extractfile gibt None zurück)")
+                with src, open(target, "wb") as dst:
                     shutil.copyfileobj(src, dst)
             tmp.unlink()
         else:
@@ -1231,6 +1314,7 @@ def run_tunnel_process(kind, cmd):
             published.append(u)
             say(f"  Tunnel bereit ({kind}): {u}")
 
+    assert proc.stdout is not None  # stdout is PIPE above; narrow its optional type for static analysis.
     for line in proc.stdout:
         line = line.strip()
         if line:
@@ -1327,22 +1411,42 @@ def tunnel_loop(exes, port, order):
 
 
 def admin_snapshot():
+<<<<<<< Updated upstream
     """Daten für das Admin-Fenster."""
     photos = list_photos()
+=======
+    """Aktuelle Admin-Ansicht mit Fotoalter, Kamera- und Layoutauswahl zusammenstellen."""
+    now = time.time()
+    photos = []
+    if State.photos.is_dir():
+        for f in State.photos.glob("*.jpg"):
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
+                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
+    photos.sort(key=lambda p: p["age"])
+>>>>>>> Stashed changes
     with State.cond:
         camera_devices = list(State.camera_devices)
         camera_selection = State.camera_selection
         default_camera_selection = State.default_camera_selection
+        display_layout = State.display_layout
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
             "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
             "camera_selection": camera_selection, "default_camera_selection": default_camera_selection,
+<<<<<<< Updated upstream
             "trigger_key": State.trigger_key, "remote_url": remote_url(), "pin_set": State.pin is not None,
             "hours": hours_text(), "closed": not open_now(), "profile": State.profile, "profiles": list_profiles(),
             "stats": stats_public()}
+=======
+            "display_layout": display_layout}
+>>>>>>> Stashed changes
 
 
 def admin_select_camera(selection):
-    """Wählt Automatik, das WLAN-Handy oder eine im Laptop-Browser erkannte Kamera."""
+    """Vorübergehend Automatik, WLAN-Handy oder eine im Browser erkannte Kamera auswählen."""
     with State.cond:
         if not isinstance(selection, str):
             raise ValueError("Ungültige Kameraauswahl.")
@@ -1356,10 +1460,11 @@ def admin_select_camera(selection):
         elif selection == "wifi":
             label = "Handy über WLAN"
         else:
-            label = selected_device["label"] or "Laptop-Kamera"
+            label = (selected_device or {}).get("label") or "Laptop-Kamera"
     say(f"Kameraquelle gewählt: {label}")
 
 
+<<<<<<< Updated upstream
 def save_settings():
     """Schreibt die lokalen Einstellungen (Standardkamera, Funk-Auslöser). Fehler als ValueError."""
     tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
@@ -1370,10 +1475,20 @@ def save_settings():
         os.replace(tmp, CAMERA_SETTINGS_FILE)
     except OSError as e:
         raise ValueError(f"Einstellung konnte nicht gespeichert werden: {e}") from e
+=======
+def admin_set_display_layout(layout):
+    """Laptop-Anzeige automatisch oder fest rechts bzw. unten platzieren."""
+    if layout not in ("auto", "side", "bottom"):
+        raise ValueError("Ungültige Layoutauswahl.")
+    with State.cond:
+        State.display_layout = layout
+    labels = {"auto": "Automatik", "side": "manuell rechts", "bottom": "manuell unten"}
+    say("Laptop-Anzeige: " + labels[layout])
+>>>>>>> Stashed changes
 
 
 def admin_set_default_camera(selection):
-    """Speichert die Standardkamera lokal und aktiviert sie sofort."""
+    """Startkamera lokal speichern und sofort für die aktuelle Sitzung aktivieren."""
     with State.cond:
         if not isinstance(selection, str):
             raise ValueError("Ungültige Kameraauswahl.")
@@ -1497,9 +1612,13 @@ def admin_export_log(path):
 
 
 def admin_shoot():
+<<<<<<< Updated upstream
     """Fordert die geöffnete Laptop-Seite auf, ein Foto auszulösen."""
     if not open_now():
         raise ValueError("Geschlossen, öffnet um " + opens_text() + ".")
+=======
+    """Einen Auslöseauftrag für die geöffnete Laptop-Seite einreihen."""
+>>>>>>> Stashed changes
     with State.cond:
         if time.time() - State.laptop_page_seen > 5:
             raise ValueError("Laptop-Seite ist nicht geöffnet oder nicht erreichbar.")
@@ -1509,19 +1628,36 @@ def admin_shoot():
 
 
 def admin_delete(tokens=None):
-    """Fotos löschen: Liste von Tokens oder None für alle."""
+    """Ausgewählte Fotos löschen oder bei tokens=None alle gespeicherten Fotos entfernen."""
     if tokens is None:
         files = [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)] if State.photos.is_dir() else []
     else:
+<<<<<<< Updated upstream
         files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in PHOTO_EXTS]
     n = 0
+=======
+        files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in ("jpg", "webp")]
+    deleted = set()
+    failed = []
+>>>>>>> Stashed changes
     for f in files:
         try:
             f.unlink()
             if f.suffix == ".jpg":
+<<<<<<< Updated upstream
                 n += 1
         except OSError:
             pass
+=======
+                deleted.add(f.stem)
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            failed.append((f.name, e))
+    for name, error in failed:
+        say(f"!! Admin: Foto-Datei {name} konnte nicht gelöscht werden: {error}")
+    n = len(deleted)
+>>>>>>> Stashed changes
     say(f"  Admin: {n} Foto(s) gelöscht")
     return n
 
@@ -1538,11 +1674,15 @@ def run_admin_window(auto_install=True):
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
             "select_camera": admin_select_camera, "set_default_camera": admin_set_default_camera,
+<<<<<<< Updated upstream
             "set_trigger_key": admin_set_trigger_key, "set_pin": admin_set_pin, "check_pin": admin_check_pin,
             "set_hours": admin_set_hours, "set_profile": admin_set_profile, "consent_files": admin_consent_files,
             "consent_pick": admin_consent_pick, "open_consent_folder": admin_open_consent_folder,
             "export_log": admin_export_log,
             "shoot": admin_shoot,
+=======
+            "set_display_layout": admin_set_display_layout, "shoot": admin_shoot,
+>>>>>>> Stashed changes
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except KeyboardInterrupt:
@@ -1559,6 +1699,7 @@ def run_admin_window(auto_install=True):
 
 
 def main():
+    """Optionen einlesen, lokale Dienste starten und Tunnel sowie Admin-Oberfläche betreiben."""
     ap = argparse.ArgumentParser(description="Foto-Server für die Foto-Aktion")
     ap.add_argument("--port", type=int, default=8765, help="Port der Laptop-Seite (nur lokal)")
     ap.add_argument("--tunnel-port", type=int, default=8767, help="Interner Port nur für den Tunnel (nur Fotos per Token)")
@@ -1601,6 +1742,7 @@ def main():
     if State.visitor_size and not ensure_package("PIL", "pillow", why="für die kleine Foto-Kopie zum Abruf", auto_install=not args.no_install):
         say("   Ohne Pillow wird das Original-JPEG ausgeliefert (größer, langsamer).")
     State.pages_origin = args.origin.rstrip("/")
+    # Die zuletzt gewählte Kamera lokal speichern, nicht in der gemeinsamen Projektkonfiguration.
     try:
         saved_settings = json.loads(CAMERA_SETTINGS_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -1640,11 +1782,13 @@ def main():
     State.remote_key = hmac.new(State.key.encode(), b"fernsteuerung", "sha256").hexdigest()[:24]
     State.lan_ip = None if args.no_lan else (args.lan_ip or detect_lan_ip())
 
+    # Die Steuerungsseite bindet nur an Loopback; der Tunnel erhält einen eigenen beschränkten Listener.
     # Laptop-Seite: nur lokal erreichbar
     local = Server(("127.0.0.1", args.port), Handler)
     threading.Thread(target=local.serve_forever, daemon=True).start()
     threading.Thread(target=cleanup_loop, daemon=True).start()
 
+    # Handy-Kamerazugriff benötigt HTTPS, da Browser Kameras nur in sicherem Kontext freigeben.
     # Handy-Seite: im WLAN, mit https
     phone = None
     if not args.no_lan:
@@ -1707,7 +1851,8 @@ def main():
 
     if not args.no_browser:
         try:
-            webbrowser.open(f"http://localhost:{args.port}/")
+            # Das vorhandene Browserfenster bevorzugen; ein neuer Tab bleibt browserabhängig.
+            webbrowser.open(f"http://localhost:{args.port}/", new=0, autoraise=True)
         except Exception:  # noqa: BLE001
             pass
 

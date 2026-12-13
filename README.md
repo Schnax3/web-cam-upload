@@ -39,9 +39,11 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
    löst auf Befehl aus                              └─► Vorschau, Filter, Download
 ```
 
-**Laptop-Seite ohne Bedienelemente:** Der Bildschirm ist in zwei Hälften geteilt: auf der einen das **Livebild** (Handy oder Laptop-Kamera), auf der anderen der **QR-Code zum letzten Foto**. Es gibt keine Knöpfe, Menüs oder Einstellungen. Ausgelöst wird nur mit **Enter**.
+**Laptop-Seite ohne Bedienelemente:** Das Livebild (Handy oder Laptop-Kamera) bleibt vollständig sichtbar; der QR-Code zum letzten Foto erscheint je nach Layout rechts oder unten. Es gibt keine Knöpfe, Menüs oder Einstellungen. Ausgelöst wird nur mit **Enter**.
 
 **Kameraquelle im Admin-Fenster wählen:** „Automatik“ bevorzugt ein verbundenes WLAN-Handy und nutzt sonst die Laptop-Kamera. Du kannst auch direkt das WLAN-Handy oder eine Laptop-/USB-Kamera auswählen. Die Laptop-Seite muss geöffnet sein und Kamerazugriff haben, damit die Kameraliste im Admin-Fenster erscheint.
+
+**Position der Fotoanzeige:** Im Admin-Fenster unter „Kamera verwenden“ kannst du „Automatisch (größtes Bild)“, „Manuell: rechts“ oder „Manuell: unten“ wählen. Automatik wählt die Position, in der das vollständige Kamerabild am größten dargestellt wird.
 
 | Datei | Aufgabe |
 |---|---|
@@ -130,7 +132,7 @@ Handy-Seite:   https://192.168.1.23:8766/handy.html#k3Jd8sLq0xw   (QR dafür ste
 Abhol-Adresse (nur per Token): https://xyz-abc.ngrok-free.app
 ```
 
-Es öffnen sich von selbst zwei Fenster:
+Es öffnen sich von selbst zwei Fenster. Der Browser wird gebeten, ein vorhandenes Fenster zu verwenden; ob dabei ein neuer Tab entsteht, hängt vom Browser ab.
 
 - die **Laptop-Seite** im Browser (Kamera + QR, siehe unten) und
 - das **Admin-Fenster**, ein eigenes Python-Fenster (kein Browser, siehe unten).
@@ -139,7 +141,7 @@ Das Terminal-Fenster muss während der Aktion offen bleiben. Mit `--no-admin` wi
 
 ### Das Admin-Fenster
 
-Das Admin-Fenster ist ein normales Programmfenster (Python/tkinter) und läuft im selben Programm wie der Server. Hier stehen alle Dinge, die nicht auf die Laptop-Seite sollen. Es ist von außen nicht erreichbar, weil es keine Netzwerkschnittstelle hat. Beim ersten Start werden die kleinen Pakete `segno` (QR-Code) und `pillow` (Foto-Vorschau) automatisch installiert. Ohne `pillow` fehlt nur die Vorschau.
+Das Admin-Fenster ist ein normales Programmfenster (Python/tkinter) und läuft im selben Programm wie der Server. Hier stehen alle Dinge, die nicht auf die Laptop-Seite sollen, einschließlich Kamera-, Aufnahme- und Verbindungsfehlern. Es ist von außen nicht erreichbar, weil es keine Netzwerkschnittstelle hat. Beim ersten Start werden die kleinen Pakete `segno` (QR-Code) und `pillow` (Foto-Vorschau) automatisch installiert. Ohne `pillow` fehlt nur die Vorschau.
 
 - **Handy koppeln:** der QR-Code (mit Link und Hinweis zur Zertifikatswarnung). Er ist **nicht mehr** auf der Laptop-Seite zu sehen.
 - **Status:** Server, Tunnel, Handy verbunden, aktuelle Abhol-Adresse.
@@ -223,7 +225,7 @@ Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/
 | `LOCAL_SERVER` | leer | Adresse des Foto-Servers. Leer = derselbe Server, von dem die Seite kommt. Normalerweise nie ändern. |
 | `MAX_SIZE` | `3840` | Maximale längste Kante des Fotos in Pixeln. Die Kamera muss diese Auflösung liefern; sonst bleibt das Foto bei ihrer nativen Auflösung. JPEG-Qualität ist auf 94 % erhöht. Größere Fotos benötigen mehr Speicher und Übertragungszeit. |
 | `COUNTDOWN` | `3` | Countdown in Sekunden (`0` = sofort). |
-| `VIEW_FIT` | `cover` | `cover` = Livebild füllt die Hälfte (Ränder werden abgeschnitten), `contain` = ganzes Bild mit Rändern. |
+| `VIEW_FIT` | `contain` | `contain` = ganzes Bild unverzerrt mit schwarzen Balken, `cover` = Livebild füllt den Bereich (Ränder werden abgeschnitten). |
 | `TITLE` | `Foto-Aktion` | Titel oben auf der Laptop-Seite. |
 
 Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Neuladen. `foto.html` auf GitHub Pages liest `config.js` nicht.
@@ -394,7 +396,7 @@ Die Filter rechnen jeden Pixel selbst (Sepia, Graustufen, Sättigung, Kontrast, 
 | Anfrage | Wer darf | Zweck |
 |---|---|---|
 | `GET /info` | Laptop | Abhol-Adresse, Aufbewahrungszeit, Handy-Link. |
-| `GET /status` | Laptop | Handy verbunden?, Zähler/Foto-Token, Tunnelstatus und ausgewählte Kameraquelle. Die Laptop-Seite fragt das jede Sekunde ab. |
+| `GET /status` | Laptop | Handy verbunden?, Zähler/Foto-Token, Tunnelstatus, ausgewählte Kameraquelle und Platzierung der Fotoanzeige. Die Laptop-Seite fragt das jede Sekunde ab. |
 | `GET /stream` | Laptop | Livebild des Handys (Motion-JPEG). |
 | `POST /camera-devices` | Laptop | Vom Browser erkannte Laptop-/USB-Kameras an das Admin-Fenster melden. |
 | `POST /camera-selection` | Laptop | Kameraauswahl nach einem nicht verfügbaren Gerät auf Automatik zurücksetzen. |

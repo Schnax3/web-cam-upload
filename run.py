@@ -21,7 +21,9 @@ if sys.version_info < (3, 8):
     sys.exit("Bitte Python 3.8 oder neuer verwenden (https://www.python.org/downloads/).")
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+# Lokale Dateien und ignorierte Einstellungen relativ zu diesem Skript statt zum Terminal finden.
 os.chdir(ROOT)
+# So lässt sich foto_server.py auch aus einem anderen Arbeitsverzeichnis importieren.
 sys.path.insert(0, ROOT)
 
 def run_server():

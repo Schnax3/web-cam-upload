@@ -12,26 +12,35 @@
 
   /* Breiter Livebild-Bereich, schmale Seitenleiste */
   #app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 25vw, 360px); width: 100vw; height: 100vh; }
+  #app.layout-side { grid-template-columns: minmax(0, 1fr) clamp(220px, 25vw, 360px); grid-template-rows: minmax(0, 1fr); }
+  #app.layout-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) clamp(160px, 24vh, 240px); }
   #live { position: relative; background: #000; overflow: hidden; }
   #live video, #live img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #live video.mirror { transform: scaleX(-1); }
+<<<<<<< Updated upstream
   .note { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; text-align: center; }
 
   #counter { position: absolute; left: 1rem; top: 1rem; z-index: 3; padding: .3em .8em; border-radius: 999px; background: rgba(0, 0, 0, .45); color: rgba(255, 255, 255, .85); font-size: .95rem; pointer-events: none; }
   #closed { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; background: rgba(8, 11, 20, .88); color: #fff; text-align: center; padding: 2rem; }
   #closed .big { font-size: clamp(3rem, 8vw, 7rem); }
   #closed h2 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.4rem); }
+=======
+>>>>>>> Stashed changes
   #side { position: relative; min-width: 0; background: var(--panel); display: flex; align-items: center; justify-content: center; padding: clamp(.75rem, 1.5vw, 1.5rem); text-align: center; overflow: hidden; }
+  #app.layout-bottom #side { padding: .5rem 1rem; }
   .view { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(.5rem, 1.2vh, 1rem); width: 100%; min-width: 0; }
+  #app.layout-bottom .view { flex-direction: row; flex-wrap: wrap; gap: .5rem 1rem; }
   .view h2 { margin: 0; font-size: clamp(1.1rem, 1.8vw, 1.6rem); }
   .view p { margin: 0; color: var(--muted); font-size: clamp(.85rem, 1.1vw, 1rem); max-width: 28rem; }
   .qr { width: min(100%, 38vh, 20rem); max-width: 100%; }
+  #app.layout-bottom .qr { width: min(18vh, 12rem); }
   #photoPreview { display: block; width: min(100%, 18rem); max-height: 20vh; object-fit: contain; border: 2px solid rgba(255, 255, 255, .85); border-radius: 10px; background: #000; }
+  #app.layout-bottom #photoPreview { width: min(20vh, 12rem); max-height: 14vh; }
   .big { font-size: clamp(4rem, 10vw, 9rem); line-height: 1; }
+  #app.layout-bottom .big { font-size: clamp(2rem, 5vh, 4rem); }
   .spinner { width: 4rem; height: 4rem; border: 6px solid #2b3550; border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .sysnote { position: absolute; left: 1rem; right: 1rem; bottom: .8rem; margin: 0; font-size: .85rem; color: var(--muted); }
-  #portraitFrame34, #portraitFrame916 { position: absolute; z-index: 2; display: none; box-sizing: border-box; border: 2px solid rgba(255, 255, 255, .55); pointer-events: none; }
+  #portraitFrame34, #portraitFrame916 { position: absolute; z-index: 2; display: none; box-sizing: border-box; border: 2px dashed rgba(255, 255, 255, .25); pointer-events: none; }
   #portraitFrame34::after, #portraitFrame916::after { position: absolute; top: 5px; left: 5px; padding: 2px 5px; border-radius: 3px; background: rgba(0, 0, 0, .4); color: rgba(255, 255, 255, .8); font: 12px/1.2 sans-serif; }
   #portraitFrame34::after { content: "3:4"; }
   #portraitFrame916::after { content: "9:16"; }
@@ -55,7 +64,6 @@
     <div id="counter" class="hidden">📸 0 heute</div>
     <div id="closed" class="hidden"><div class="big">🌙</div><h2 id="closedText">Geschlossen</h2></div>
     <div id="flash" class="flash"></div>
-    <span id="note" class="status err note hidden"></span>
   </section>
 
   <section id="side">
@@ -76,11 +84,6 @@
       <h2>📱 Scannen &amp; Foto holen</h2>
       <img id="photoPreview" class="hidden" alt="Letztes Foto">
     </div>
-    <!-- Fehler -->
-    <div id="vErr" class="view hidden">
-      <p id="errText" class="error"></p>
-    </div>
-    <p id="sysNote" class="sysnote hidden"></p>
   </section>
 </div>
 
@@ -99,11 +102,14 @@
 
   let busy = false;
   let phoneOn = false;
+  let selectedDisplayLayout = "auto";
+  // Diese Rahmen entsprechen den mittigen Ausschnitten auf der Foto-Downloadseite.
   const portraitFrames = [
     { element: $("portraitFrame34"), ratio: 3 / 4 },
     { element: $("portraitFrame916"), ratio: 9 / 16 },
   ];
   function updatePortraitFrame() {
+    // Ausschnitte in Vorschaubild-Pixel umrechnen und dabei cover/contain berücksichtigen.
     const source = phoneOn ? $("phoneStream") : $("video");
     const sourceWidth = phoneOn ? source.naturalWidth : source.videoWidth;
     const sourceHeight = phoneOn ? source.naturalHeight : source.videoHeight;
@@ -127,16 +133,75 @@
       element.style.display = "block";
     });
   }
+  function applyDisplayLayout(selection) {
+    selectedDisplayLayout = ["auto", "side", "bottom"].includes(selection) ? selection : "auto";
+    let layout = selectedDisplayLayout;
+    if (layout === "auto") {
+      const source = phoneOn ? $("phoneStream") : $("video");
+      const sourceWidth = phoneOn ? source.naturalWidth : source.videoWidth;
+      const sourceHeight = phoneOn ? source.naturalHeight : source.videoHeight;
+      if (sourceWidth && sourceHeight) {
+        const sideWidth = Math.min(360, Math.max(220, window.innerWidth * 0.25));
+        const bottomHeight = Math.min(240, Math.max(160, window.innerHeight * 0.24));
+        const fittedArea = (width, height) => {
+          const scale = Math.min(width / sourceWidth, height / sourceHeight);
+          return sourceWidth * scale * sourceHeight * scale;
+        };
+        const sideArea = fittedArea(window.innerWidth - sideWidth, window.innerHeight);
+        const bottomArea = fittedArea(window.innerWidth, window.innerHeight - bottomHeight);
+        layout = bottomArea >= sideArea ? "bottom" : "side";
+      } else {
+        layout = window.innerWidth / Math.max(1, window.innerHeight) < 1.5 ? "bottom" : "side";
+      }
+    }
+
+    const app = $("app");
+    const layoutClass = layout === "bottom" ? "layout-bottom" : "layout-side";
+    if (app.classList.contains(layoutClass)) return;
+    app.classList.toggle("layout-bottom", layout === "bottom");
+    app.classList.toggle("layout-side", layout === "side");
+    requestAnimationFrame(updatePortraitFrame);
+  }
+  const refreshDisplayLayout = () => applyDisplayLayout(selectedDisplayLayout);
   $("video").addEventListener("loadedmetadata", updatePortraitFrame);
   $("phoneStream").addEventListener("load", updatePortraitFrame);
-  window.addEventListener("resize", updatePortraitFrame);
+  $("video").addEventListener("loadedmetadata", refreshDisplayLayout);
+  $("phoneStream").addEventListener("load", refreshDisplayLayout);
+  window.addEventListener("resize", () => {
+    refreshDisplayLayout();
+    updatePortraitFrame();
+  });
   let requestedCameraId = "";
+  // Bei Änderungen und regelmäßig erneut melden, damit später verbundene Kameras erscheinen.
   let lastCameraSelection = null;
   let lastReportedCameraList = "";
   let lastCameraListReport = 0;
   let seqSeen = null;
-  let photo = { state: "none" };          // none | uploading | ready | error
+  let photo = { state: "none" };          // none | uploading | ready
   let photoGen = 0;
+  const reportedErrors = new Map();
+
+  function reportError(text) {
+    const message = String(text || "Unbekannter Fehler").trim().slice(0, 500);
+    if (!message) return;
+    const now = Date.now();
+    const lastReported = reportedErrors.get(message) || 0;
+    if (now - lastReported < 30000) return;
+    reportedErrors.set(message, now);
+    for (const [reportedMessage, timestamp] of reportedErrors) {
+      if (now - timestamp > 300000) reportedErrors.delete(reportedMessage);
+    }
+
+    fetch(WCU.server() + "/client-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    }).then((response) => {
+      if (!response.ok) throw new Error("HTTP " + response.status);
+    }).catch((error) => {
+      console.error("Fehler konnte nicht im Admin-Protokoll gespeichert werden:", error);
+    });
+  }
 
   function setPhotoPreview(token) {
     if (!token) return;
@@ -147,19 +212,19 @@
 
   // ---------- rechte Hälfte ----------
   function renderSide() {
-    let show;
-    if (photo.state === "uploading") show = "vBusy";
-    else if (photo.state === "ready") show = "vQr";
-    else if (photo.state === "error") show = "vErr";
-    else show = "vWait";
-    ["vWait", "vBusy", "vQr", "vErr"].forEach((v) => $(v).classList.toggle("hidden", v !== show));
+    const show = photo.state === "uploading" ? "vBusy" : photo.state === "ready" ? "vQr" : "vWait";
+    ["vWait", "vBusy", "vQr"].forEach((v) => $(v).classList.toggle("hidden", v !== show));
   }
 
   function setPhoto(p) {
-    photo = p;
+    if (p.state === "error") {
+      reportError(p.msg);
+      photo = { state: "none" };
+    } else {
+      photo = p;
+    }
     if (p.state === "ready") WCU.renderQR($("resultQr"), p.link);
     if (p.state === "uploading") $("busyNote").textContent = p.note || "Foto wird vorbereitet …";
-    if (p.state === "error") $("errText").textContent = p.msg;
     renderSide();
   }
 
@@ -187,7 +252,7 @@
         setPhoto({ state: "uploading", note: "Verbindung wird aufgebaut …" });
       } catch (e) {
         if (gen !== photoGen) return;
-        setPhoto({ state: "uploading", note: "Server nicht erreichbar …" });
+        setPhoto({ state: "uploading", note: "Verbindung wird aufgebaut …" });
       }
       await sleep(2000);
       if (gen !== photoGen) return;
@@ -195,24 +260,15 @@
     if (gen === photoGen) setPhoto({ state: "error", msg: "Keine Verbindung zum Tunnel. Internet prüfen." });
   }
 
-  // ---------- Hinweis links unten (nur für Fehler) ----------
-  let noteTimer = null;
-  function note(text) {
-    const el = $("note");
-    el.textContent = text;
-    el.classList.remove("hidden");
-    clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => el.classList.add("hidden"), 6000);
-  }
-
   // ---------- Laptop- und USB-Kameras ----------
   async function refreshCameraDevices(requestPermission = false) {
+    // Berechtigung nur prüfen, wenn das Handy die Vorschau liefert; sonst die Aufnahme nicht unterbrechen.
     let probeStream = null;
     if (requestPermission && phoneOn && !WCU.currentCameraId()) {
       try {
         probeStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       } catch (e) {
-        note("Kamerazugriff nicht erteilt: " + e.message);
+        reportError("Kamerazugriff nicht erteilt: " + e.message);
       }
     }
     let devices;
@@ -243,6 +299,7 @@
   }
 
   async function initCamera() {
+    // Erst das gewählte Gerät versuchen; veraltete Auswahl zurücksetzen und auf Standardkamera wechseln.
     let usedFallback = false;
     let selectionResetFailed = false;
     let cameraStartError = null;
@@ -269,25 +326,25 @@
     try {
       usedFallback = await refreshCameraDevices() || usedFallback;
     } catch (e) {
-      note("Kameraliste konnte nicht aktualisiert werden: " + e.message);
+      reportError("Kameraliste konnte nicht aktualisiert werden: " + e.message);
       return;
     }
-    if (cameraStartError) note("Laptop-Kamera nicht nutzbar: " + cameraStartError.message);
-    else if (selectionResetFailed) note("Ausgewählte Kamera nicht verfügbar; Admin-Auswahl konnte nicht zurückgesetzt werden.");
-    else if (usedFallback) note("Ausgewählte Kamera nicht verfügbar; Standardkamera wird verwendet.");
-    else $("note").classList.add("hidden");
+    if (cameraStartError) reportError("Laptop-Kamera nicht nutzbar: " + cameraStartError.message);
+    else if (selectionResetFailed) reportError("Ausgewählte Kamera nicht verfügbar; Admin-Auswahl konnte nicht zurückgesetzt werden.");
+    else if (usedFallback) reportError("Ausgewählte Kamera nicht verfügbar; Standardkamera wird verwendet.");
   }
 
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", () => {
-      refreshCameraDevices().catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+      refreshCameraDevices().catch((e) => reportError("Kameraliste konnte nicht aktualisiert werden: " + e.message));
     });
   }
   setInterval(() => {
-    refreshCameraDevices().catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+    refreshCameraDevices().catch((e) => reportError("Kameraliste konnte nicht aktualisiert werden: " + e.message));
   }, 10000);
 
   function applyCameraSelection(selection, phoneConnected) {
+    // Automatik bevorzugt ein verbundenes WLAN-Handy; eine explizite Laptop-Kamera hat Vorrang.
     const currentSelection = selection || "auto";
     const firstUpdate = lastCameraSelection === null;
     const selectionChanged = currentSelection !== lastCameraSelection;
@@ -300,7 +357,7 @@
     if (usePhone) {
       setPhone(true);
       if (firstUpdate) {
-        refreshCameraDevices(true).catch((e) => note("Kameraliste konnte nicht aktualisiert werden: " + e.message));
+        refreshCameraDevices(true).catch((e) => reportError("Kameraliste konnte nicht aktualisiert werden: " + e.message));
       }
     } else if (phoneOn) {
       setPhone(false);
@@ -312,13 +369,18 @@
   // ---------- Enter: Foto auslösen (Handy, falls verbunden, sonst Laptop-Kamera) ----------
   let closedNow = false;
   async function shoot() {
+<<<<<<< Updated upstream
     if (busy || closedNow) return;
+=======
+    // Überlappende Countdowns verhindern; Handyfotos treffen später über die Server-Sequenz ein.
+    if (busy) return;
+>>>>>>> Stashed changes
     busy = true;
     try {
       await WCU.countdown($("count"), CFG.COUNTDOWN);
       if (phoneOn) {
         await WCU.sendCmd("shoot");
-        setTimeout(() => { if (waiting && Date.now() - waiting >= 9000) { waiting = 0; note("Das Handy hat kein Foto geschickt."); } }, 10000);
+        setTimeout(() => { if (waiting && Date.now() - waiting >= 9000) { waiting = 0; reportError("Das Handy hat kein Foto geschickt."); } }, 10000);
         waiting = Date.now();
       } else {
         WCU.flash($("flash"));
@@ -326,7 +388,7 @@
         showPhoto(() => WCU.takeAndSave($("video"), () => { note("Augen zu? Noch ein Foto …"); WCU.flash($("flash")); }));
       }
     } catch (e) {
-      note(e.message);
+      reportError(e.message);
     } finally {
       busy = false;
     }
@@ -367,6 +429,7 @@
 
   // ---------- Kameraquelle aus dem Admin-Fenster ----------
   function connectStream() {
+    // Der wechselnde Abfragewert verhindert, dass der Browser eine alte MJPEG-Verbindung wiederverwendet.
     $("phoneStream").src = WCU.server() + "/stream?" + Date.now();
   }
   // Reißt das Livebild ab, während das Handy noch verbunden ist, neu verbinden
@@ -375,6 +438,7 @@
   });
 
   function setPhone(on) {
+    // Immer nur eine Kamera aktiv halten und die Laptop-Webcam bei Handywahl freigeben.
     if (on === phoneOn) return;
     phoneOn = on;
     if (on) {
@@ -393,7 +457,7 @@
 
   // ---------- Server abfragen ----------
   async function poll() {
-    const sys = $("sysNote");
+    // Statusabfragen übertragen Fotoänderungen und Kameraauswahl aus dem Admin-Fenster.
     try {
       const s = await WCU.serverStatus();
       if (seqSeen === null) {
@@ -420,13 +484,12 @@
         $("counter").classList.toggle("hidden", !s.stats.taken);
       }
       applyCameraSelection(s.camera_selection, s.phone);
+      applyDisplayLayout(s.display_layout);
+      // Separate Befehlswarteschlange, damit Statusabfragen keinen Auslösebefehl verbrauchen.
       const commands = await WCU.laptopCommands();
       if (commands.commands.includes("shoot")) shoot();
-      if (s.tunnel) sys.classList.add("hidden");
-      else { sys.textContent = "Tunnel startet …"; sys.classList.remove("hidden"); }
     } catch (e) {
-      sys.textContent = "Server nicht erreichbar. Läuft foto_server.py?";
-      sys.classList.remove("hidden");
+      reportError("Server nicht erreichbar. Läuft foto_server.py? " + e.message);
     }
   }
 

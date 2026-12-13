@@ -37,12 +37,14 @@
   const CFG = window.CONFIG;
   const video = $("video");
 
+  // Kopplungs- und Berechtigungsfehler direkt anzeigen, statt eine leere Vorschau zu lassen.
   function fatal(title, text) {
     $("msgTitle").textContent = title;
     $("msgText").textContent = text;
     $("msg").classList.remove("hidden");
   }
 
+  // Der URL-Fragmentteil enthält den Kopplungsschlüssel, ohne ihn in HTTP-Anfragen zu übertragen.
   const key = location.hash.replace(/^#/, "").trim();
   if (!key) {
     return fatal("📱 Externe Kamera", "Kein Schlüssel im Link. Bitte den QR-Code auf der Laptop-Seite scannen.");
@@ -74,14 +76,23 @@
   let stream = null;
 
   async function startCam() {
+    // Vor dem Anfordern der Rückkamera einen früheren Stream freigeben.
     if (stream) stream.getTracks().forEach((t) => t.stop());
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } },
-      audio: false,
-    });
-    video.srcObject = stream;
-    await video.play();
-    video.classList.toggle("mirror", facing === "user");
+    stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 3840 }, height: { ideal: 2160 } },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await video.play();
+      video.classList.toggle("mirror", facing === "user");
+    } catch (error) {
+      if (stream) stream.getTracks().forEach((track) => track.stop());
+      stream = null;
+      video.srcObject = null;
+      throw error;
+    }
   }
 
   // Bildschirm anlassen, solange die Seite offen ist
@@ -111,6 +122,7 @@
   }
 
   // ---------- Befehle vom Laptop ----------
+<<<<<<< Updated upstream
   // Serie aufnehmen und senden. Der Server wählt das beste Bild; bei geschlossenen Augen kommt {retake:true}.
   // Schlägt das Senden fehl (WLAN weg), bleibt die Serie in der Warteschlange und wird automatisch nachgesendet.
   const queue = [];
@@ -127,6 +139,12 @@
   }
 
   async function post(blobs, canRetake) {
+=======
+  async function shoot() {
+    // Das Foto in voller Auflösung erst auf Anfrage aufnehmen; die Vorschau wird separat gesendet.
+    flash();
+    const blob = await grab(CFG.MAX_SIZE, 0.94); // volle Qualität nur für das Foto
+>>>>>>> Stashed changes
     const r = await fetch("/phone/photo", {
       method: "POST",
       headers: { "X-Key": key, "Content-Type": "application/octet-stream", "X-Burst": "1", "X-Can-Retake": canRetake ? "1" : "0" },
@@ -205,6 +223,7 @@
   const FPS = 15, LIVE_DIM = 640, LIVE_Q = 0.5;
 
   function nextVideoFrame() {
+    // Wenn verfügbar auf ein dekodiertes Videobild warten, sonst Animationsframes verwenden.
     return new Promise((resolve) => {
       if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => resolve());
       else requestAnimationFrame(() => resolve());
@@ -212,6 +231,7 @@
   }
 
   async function send(frame) {
+    // Jede erfolgreiche Vorschauantwort kann Befehle vom Laptop enthalten.
     const r = await fetch("/phone/frame", {
       method: "POST",
       headers: { "X-Key": key, "Content-Type": "image/jpeg" },
@@ -231,6 +251,7 @@
   }
 
   async function loop() {
+    // Höchstens einen Upload gleichzeitig ausführen, damit langsame Netze keine alten Frames stapeln.
     let sending = null; // laufender Sendevorgang
     let last = 0;
     for (;;) {
@@ -256,6 +277,7 @@
   }
 
   (async function start() {
+    // Erst streamen, wenn Kamerazugriff und Videowiedergabe erfolgreich gestartet sind.
     try {
       await startCam();
     } catch (e) {
