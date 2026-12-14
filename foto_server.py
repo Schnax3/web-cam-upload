@@ -125,6 +125,7 @@ class State:
     consent_dir = DATA_DIR / "consent"
     stats = {"taken": 0, "picked": set(), "up": 0, "down": 0, "voted": set(), "consent": 0}
     display_layout = "auto"
+    update = None        # {"ahead": Anzahl neuer Änderungen auf GitHub, "message": letzte Beschreibung} oder None
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
@@ -1382,6 +1383,104 @@ def tunnel_loop(exes, port, order):
             time.sleep(0.5)
 
 
+# ---------- Selbsttest und Update-Hinweis ----------
+UPDATE_REPO = "Schnax3/web-cam-upload"
+
+
+def run_selftest():
+    """Prüft Speicher, Kamera, Handy, Tunnel usw. Liefert [{"name", "ok": True/False/None (Hinweis), "detail"}]."""
+    items = []
+
+    def add(name, ok, detail):
+        items.append({"name": name, "ok": ok, "detail": detail})
+
+    try:
+        free = shutil.disk_usage(DATA_DIR if DATA_DIR.exists() else ROOT).free
+        mb = free // (1024 * 1024)
+        add("Speicherplatz", True if mb >= 1000 else (None if mb >= 300 else False), f"{mb} MB frei")
+    except OSError as e:
+        add("Speicherplatz", None, f"nicht prüfbar: {e}")
+    try:
+        State.photos.mkdir(parents=True, exist_ok=True)
+        probe = State.photos / ".schreibtest"
+        probe.write_text("x")
+        probe.unlink()
+        add("Foto-Ordner", True, "beschreibbar")
+    except OSError as e:
+        add("Foto-Ordner", False, f"nicht beschreibbar: {e}")
+    laptop = time.time() - State.laptop_page_seen <= 5
+    add("Laptop-Seite", True if laptop else None, "geöffnet" if laptop else "nicht geöffnet (Seite http://localhost im Browser öffnen)")
+    with State.cond:
+        cams = len(State.camera_devices)
+    phone = phone_connected()
+    add("Kamera", True if (cams or phone) else False,
+        (f"{cams} Laptop-/USB-Kamera(s)" if cams else "") + (", " if cams and phone else "") + ("Handy verbunden" if phone else "")
+        or "keine Kamera erkannt (Laptop-Seite öffnen und Kamera erlauben oder Handy koppeln)")
+    add("Handy", True if phone else None, "verbunden" if phone else "nicht verbunden (optional, wenn die Laptop-Kamera genutzt wird)")
+    add("Tunnel", True if State.public_url else None, State.public_url or "noch keiner (Besucher können Fotos nur im WLAN abholen)")
+    add("Handy-WLAN (https)", True if State.tls else None, "aktiv" if State.tls else "ohne Verschlüsselung oder aus")
+    add("Gesichtserkennung", True if State.faces else None, "aktiv" if State.faces else "aus oder OpenCV fehlt")
+    add("Öffnungszeiten", True if open_now() else None, "geöffnet" if open_now() else "geschlossen, öffnet um " + opens_text())
+    return items
+
+
+def selftest_report(items):
+    """Ergebnis als Protokollzeilen ausgeben; liefert die Anzahl der Fehler."""
+    bad = [i for i in items if i["ok"] is False]
+    warn = [i for i in items if i["ok"] is None]
+    for i in bad:
+        say(f"!! Selbsttest: {i['name']}: {i['detail']}")
+    for i in warn:
+        say(f"  Selbsttest Hinweis: {i['name']}: {i['detail']}")
+    if not bad and not warn:
+        say("  Selbsttest: alles in Ordnung")
+    return len(bad)
+
+
+def selftest_startup():
+    """Kurz nach dem Start prüfen, wenn Laptop-Seite und Tunnel Zeit hatten."""
+    time.sleep(25)
+    selftest_report(run_selftest())
+
+
+def local_commit():
+    try:
+        r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sha = r.stdout.strip()
+    return sha if r.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def check_update():
+    """Fragt GitHub, ob es neuere Änderungen gibt als die lokale Version. None bei Fehlern oder wenn keine Git-Version."""
+    sha = local_commit()
+    if not sha:
+        return None
+    req = urllib.request.Request(f"https://api.github.com/repos/{UPDATE_REPO}/compare/{sha}...main",
+                                 headers={"User-Agent": "web-cam-upload", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.load(r)
+        ahead = int(data.get("ahead_by", 0))
+        commits = data.get("commits") or []
+        msg = (commits[-1]["commit"]["message"].splitlines() or [""])[0] if commits else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"ahead": ahead, "message": msg} if ahead > 0 else {"ahead": 0, "message": ""}
+
+
+def update_loop():
+    time.sleep(10)
+    while True:
+        res = check_update()
+        if res is not None:
+            if res["ahead"] and not (State.update and State.update["ahead"] == res["ahead"]):
+                say(f"  Update verfügbar: {res['ahead']} neue Änderung(en) auf GitHub ({res['message']}). Zum Aktualisieren: git pull, dann neu starten.")
+            State.update = res if res["ahead"] else None
+        time.sleep(6 * 3600)
+
+
 def admin_snapshot():
     """Aktuelle Admin-Ansicht mit Fotoalter, Kamera- und Layoutauswahl zusammenstellen."""
     photos = list_photos()
@@ -1395,7 +1494,7 @@ def admin_snapshot():
             "camera_selection": camera_selection, "default_camera_selection": default_camera_selection,
             "trigger_key": State.trigger_key, "remote_url": remote_url(), "pin_set": State.pin is not None,
             "hours": hours_text(), "closed": not open_now(), "profile": State.profile, "profiles": list_profiles(),
-            "stats": stats_public(),
+            "stats": stats_public(), "update": State.update,
             "display_layout": display_layout}
 
 
@@ -1615,7 +1714,7 @@ def run_admin_window(auto_install=True):
             "set_trigger_key": admin_set_trigger_key, "set_pin": admin_set_pin, "check_pin": admin_check_pin,
             "set_hours": admin_set_hours, "set_profile": admin_set_profile, "consent_files": admin_consent_files,
             "consent_pick": admin_consent_pick, "open_consent_folder": admin_open_consent_folder,
-            "export_log": admin_export_log,
+            "export_log": admin_export_log, "selftest": run_selftest,
             "set_display_layout": admin_set_display_layout, "shoot": admin_shoot,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
@@ -1644,6 +1743,7 @@ def main():
     ap.add_argument("--no-faces", action="store_true", help="Keine Gesichtserkennung: Hochkant wird immer aus der Bildmitte geschnitten")
     ap.add_argument("--hours", default=None, help="Öffnungszeiten, z. B. 10:00-17:00 (außerhalb ist die Kamera gesperrt, beim Schließen werden alle Fotos gelöscht). Leer = gespeicherte Einstellung")
     ap.add_argument("--profile", default=None, help="Veranstaltungsprofil aus profiles/<Name>/ verwenden (sonst das zuletzt gewählte)")
+    ap.add_argument("--no-update-check", action="store_true", help="Nicht bei GitHub nach neueren Versionen fragen")
     ap.add_argument("--no-keep-awake", action="store_true", help="Standby/Bildschirmschoner des Laptops nicht verhindern")
     ap.add_argument("--no-eye-retake", action="store_true", help="Bei geschlossenen Augen nicht automatisch neu aufnehmen")
     ap.add_argument("--origin", default="https://schnax3.github.io", help="Adresse der GitHub-Pages-Seite (nur Domain)")
@@ -1721,6 +1821,9 @@ def main():
     local = Server(("127.0.0.1", args.port), Handler)
     threading.Thread(target=local.serve_forever, daemon=True).start()
     threading.Thread(target=cleanup_loop, daemon=True).start()
+    threading.Thread(target=selftest_startup, daemon=True).start()
+    if not args.no_update_check:
+        threading.Thread(target=update_loop, daemon=True).start()
 
     # Handy-Kamerazugriff benötigt HTTPS, da Browser Kameras nur in sicherem Kontext freigeben.
     # Handy-Seite: im WLAN, mit https

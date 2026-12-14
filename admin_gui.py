@@ -348,6 +348,51 @@ def run(api, auto_close_ms=None):
     button(head, "🏆 Foto des Tages", photo_of_the_day, "#2b3550").pack(side="left", padx=(8, 0))
     button(head, "📦 Protokoll exportieren", export_log, "#2b3550").pack(side="left", padx=(8, 0))
 
+    def selftest(auto=False):
+        """Prüfliste mit grünen, orangen und roten Punkten. Bei auto nur öffnen, wenn etwas rot ist."""
+        try:
+            items = api["selftest"]()
+        except Exception as e:  # noqa: BLE001
+            if not auto:
+                messagebox.showerror("Selbsttest", str(e), parent=root)
+            return
+        if auto and not any(i["ok"] is False for i in items):
+            return
+        dialog = tk.Toplevel(root)
+        dialog.title("Selbsttest")
+        dialog.transient(root)
+        dialog.configure(bg=BG)
+        frame = tk.Frame(dialog, bg=PANEL, padx=18, pady=16)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
+        tk.Label(frame, text="SELBSTTEST", bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        box = tk.Frame(frame, bg=PANEL)
+        box.pack(fill="x", pady=(8, 0))
+
+        def fill(entries):
+            for w in box.winfo_children():
+                w.destroy()
+            for i in entries:
+                color, mark = (OK, "✓") if i["ok"] is True else ((ERR, "✗") if i["ok"] is False else ("#ffb347", "!"))
+                row = tk.Frame(box, bg=PANEL)
+                row.pack(fill="x", pady=2)
+                tk.Label(row, text=mark, bg=PANEL, fg=color, width=2, font=("Segoe UI", 11, "bold")).pack(side="left")
+                tk.Label(row, text=i["name"], bg=PANEL, fg=TEXT, width=20, anchor="w", font=("Segoe UI", 9, "bold")).pack(side="left")
+                tk.Label(row, text=i["detail"], bg=PANEL, fg=MUTED, wraplength=360, justify="left", anchor="w", font=("Segoe UI", 9)).pack(side="left")
+
+        def again():
+            try:
+                fill(api["selftest"]())
+            except Exception as e:  # noqa: BLE001
+                messagebox.showerror("Selbsttest", str(e), parent=dialog)
+
+        fill(items)
+        row = tk.Frame(frame, bg=PANEL)
+        row.pack(fill="x", pady=(12, 0))
+        button(row, "🔄 Erneut prüfen", again).pack(side="left")
+        button(row, "Schließen", dialog.destroy, "#2b3550").pack(side="right")
+
+    button(head, "🩺 Selbsttest", selftest, "#2b3550").pack(side="left", padx=(8, 0))
+
     body = tk.Frame(root, bg=BG)
     body.pack(fill="both", expand=True, padx=14, pady=12)
     body.columnconfigure(1, weight=1)
@@ -662,6 +707,8 @@ def run(api, auto_close_ms=None):
 
     # ---------- Aktualisieren ----------
     state = {"last_log": 0, "photos_key": None, "after": None}
+    update_lbl = tk.Label(root, text="", bg="#4a3410", fg="#ffd28a", font=("Segoe UI", 9, "bold"), pady=5)
+    root.after(1500 if auto_close_ms else 30000, lambda: selftest(auto=True))  # nach dem Start einmal prüfen, bei Fehlern automatisch zeigen
 
     def refresh(once=False):
         """Status, Kameraauswahl und Fotos aktualisieren sowie nur neue Protokollzeilen anhängen."""
@@ -672,6 +719,13 @@ def run(api, auto_close_ms=None):
             s = None
         if s:
             chip("server", "Server ✓", OK)
+            upd = s.get("update")
+            if upd and upd.get("ahead"):
+                update_lbl.configure(text=f"⬆ Update verfügbar: {upd['ahead']} neue Änderung(en) auf GitHub ({upd.get('message', '')}). Zum Aktualisieren im Ordner „git pull“ ausführen und neu starten.")
+                if not update_lbl.winfo_ismapped():
+                    update_lbl.pack(fill="x", before=body)
+            elif update_lbl.winfo_ismapped():
+                update_lbl.pack_forget()
             chip("tunnel", "Tunnel ✓" if s["tunnel"] else "Tunnel startet …", OK if s["tunnel"] else ERR)
             chip("phone", "Handy verbunden ✓" if s["phone"] else "Handy: nicht verbunden", OK if s["phone"] else MUTED)
             url_lbl.configure(text=s["tunnel"] or "noch keine")

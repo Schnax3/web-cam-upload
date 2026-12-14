@@ -394,6 +394,41 @@ class PinLockoutTest(PinBase):
 
 
 
+class UpdateAndSelftestTest(unittest.TestCase):
+    """Update-Hinweis (GitHub-Antwort nachgestellt) und Selbsttest, ohne Server."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import foto_server
+        cls.fs = foto_server
+
+    def test_update_available(self):
+        from unittest import mock
+        body = json.dumps({"ahead_by": 2, "commits": [{"commit": {"message": "A"}}, {"commit": {"message": "Neu\nZeile 2"}}]}).encode()
+
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+        with mock.patch.object(self.fs, "local_commit", return_value="a" * 40), \
+                mock.patch("urllib.request.urlopen", return_value=Resp(body)):
+            self.assertEqual(self.fs.check_update(), {"ahead": 2, "message": "Neu"})
+
+    def test_update_silent_without_git_or_network(self):
+        from unittest import mock
+        with mock.patch.object(self.fs, "local_commit", return_value=None):
+            self.assertIsNone(self.fs.check_update())
+        with mock.patch.object(self.fs, "local_commit", return_value="a" * 40), \
+                mock.patch("urllib.request.urlopen", side_effect=OSError("offline")):
+            self.assertIsNone(self.fs.check_update())
+
+    def test_selftest_structure(self):
+        items = self.fs.run_selftest()
+        names = {i["name"] for i in items}
+        self.assertTrue({"Speicherplatz", "Kamera", "Tunnel"} <= names)
+        self.assertTrue(all(i["ok"] in (True, False, None) and i["detail"] for i in items))
+
+
 class SettingsTest(unittest.TestCase):
     """Funk-Auslöser: Speichern, Prüfen, Entfernen (direkt gegen die Funktionen, mit eigenem Datenordner)."""
 

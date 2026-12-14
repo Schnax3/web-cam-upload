@@ -478,4 +478,8 @@ Am besten am Vortag mit dem echten Laptop, dem echten WLAN und einem fremden Han
 - Einverständnis: Nur sichtbar, wenn das Profil einen `consent_text` hat. Dann wird bei Zustimmung eine Kopie in `consent/` abgelegt. Den Text bitte rechtlich prüfen (Datenschutz). Widerruf geht nur, solange das Foto noch abrufbar ist.
 - Profile: `profiles/<Name>/profile.json` (Beispiel: `profiles/beispiel`) mit `frame_text`, `frame_tag`, `frame_date`, `feedback`, `consent_text`, `ttl_minutes`, `links` und optional `logo-quer.svg` / `logo-hochkant.svg`. Auswahl im Admin-Fenster oder mit `--profile Name`.
 
+**Selbsttest und Update-Hinweis**
+- „🩺 Selbsttest“ im Admin-Fenster prüft Speicherplatz, Foto-Ordner, Kamera, Handy, Tunnel, Gesichtserkennung und Öffnungszeiten (✓ in Ordnung, ! Hinweis, ✗ Fehler). Er läuft auch automatisch 25 Sekunden nach dem Start (Ergebnis im Protokoll) und öffnet sich dann von selbst, wenn etwas rot ist.
+- Update-Hinweis: Alle 6 Stunden fragt der Server bei GitHub, ob es neuere Änderungen gibt, und zeigt dann ein orangenes Band im Admin-Fenster. Aktualisiert wird von Hand mit `git pull` und Neustart. Das geht nur, wenn der Ordner per `git clone` angelegt wurde. `--no-update-check` schaltet die Abfrage ab.
+
 **Nicht getestet:** echtes Handy, Windows, echter Tunnel, Qualität der Augenerkennung, Service Worker im echten Browser.
