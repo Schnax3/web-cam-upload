@@ -83,17 +83,12 @@ def run(api, auto_close_ms=None):
             PILImage = ImageTk = None
 
     root.title("Admin – " + api.get("title", "Foto-Aktion"))
-<<<<<<< Updated upstream
-    root.geometry("1080x800")
-    root.minsize(860, 600)
-=======
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
     window_width = min(1080, max(600, screen_width - 40))
     window_height = min(740, max(480, screen_height - 80))
     root.geometry(f"{window_width}x{window_height}")
     root.minsize(min(860, window_width), min(600, window_height))
->>>>>>> Stashed changes
     root.configure(bg=BG)
     # Fenster in den Vordergrund holen (sonst liegt es leicht hinter dem Browser)
     root.lift()
@@ -538,13 +533,8 @@ def run(api, auto_close_ms=None):
     sb = ttk.Scrollbar(tree_wrap, orient="vertical", command=tree.yview)
     sb.grid(row=0, column=1, sticky="ns")
     tree.configure(yscrollcommand=sb.set)
-<<<<<<< Updated upstream
-    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED, width=30,
-                       font=("Segoe UI", 9))
-=======
     preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED,
                        font=("Segoe UI", 9), justify="center", wraplength=240, anchor="center")
->>>>>>> Stashed changes
     preview.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
     preview_layout: dict[str, bool | None] = {"side_by_side": None}
 

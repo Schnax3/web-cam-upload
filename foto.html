@@ -431,7 +431,6 @@
   const orig = document.createElement("canvas");
   const main = $("main");
 
-<<<<<<< Updated upstream
   // ---------- Rand und Beschriftung (wie bei Sofortbildern) ----------
   // Text und Datum sind fest eingebaut (Text: FRAME_TEXT in config.js), Besucher können den Rand nur an- oder ausschalten.
   const CFG = Object.assign({}, window.CONFIG || {});
@@ -472,24 +471,6 @@
       while (ctx.measureText(line.t).width > target.width - 2 * side && size > 8) { size *= 0.92; ctx.font = Math.round(size) + "px " + family; }
       ctx.fillText(line.t, cx, ys[i]);
     });
-=======
-  function render() {
-    // Eine Größenänderung leert das Canvas; deshalb jede Bearbeitung vom unveränderten Original zeichnen.
-    const c = cropRect(orig.width, orig.height, FORMATS[curFormat].ratio);
-    main.width = c.w;
-    main.height = c.h;
-    const ctx = main.getContext("2d");
-    ctx.drawImage(orig, c.x, c.y, c.w, c.h, 0, 0, c.w, c.h);
-    if (FILTERS[curFilter].name !== "Original") {
-      ctx.putImageData(applyFilter(ctx.getImageData(0, 0, c.w, c.h), FILTERS[curFilter]), 0, 0);
-    }
-    const lb = $("logoBtn");
-    lb.classList.toggle("hidden", !logoFor(c.w, c.h));
-    lb.textContent = logoOn ? "🖼️ Logo: an" : "🖼️ Logo: aus";
-    drawLogo(ctx, c.w, c.h); // Logo nach dem Filter, damit es nicht eingefärbt wird
-    [...$("filters").children].forEach((b, i) => b.classList.toggle("active", i === curFilter));
-    [...$("formats").children].forEach((b, i) => b.classList.toggle("active", i === curFormat));
->>>>>>> Stashed changes
   }
 
   let photoDims = { w: 0, h: 0 }; // Größe des Fotos ohne Rand (bestimmt, ob das Quer- oder Hochkant-Logo gilt)
@@ -747,15 +728,10 @@
 
   // Restzeit oben rechts: grün, ab 2 Minuten orange, ab 1 Minute rot und pulsierend
   function startExpiry(sec) {
-<<<<<<< Updated upstream
+    // Die geladene Kopie bleibt nach Ablauf speicherbar; die Seite weist auf den abgelaufenen Link hin.
     const start = Date.now(), total = Math.max(1, sec);
     const end = start + sec * 1000;
     const el = $("timer");
-=======
-    // Die geladene Kopie bleibt nach Ablauf speicherbar; die Seite weist auf den abgelaufenen Link hin.
-    const end = Date.now() + sec * 1000;
-    const el = $("expiry");
->>>>>>> Stashed changes
     const tick = () => {
       const left = Math.max(0, Math.round((end - Date.now()) / 1000));
       el.classList.remove("hidden");
@@ -925,27 +901,17 @@
       if (res.status === 404) return showError("Die Fotos werden nach kurzer Zeit gelöscht. Komm gern wieder an den Stand für ein neues Foto!", "gone");
       if (!res.ok) return showError("Das Foto konnte nicht geladen werden (Fehler " + res.status + ").", "other");
       blob = await readWithProgress(res);
-<<<<<<< Updated upstream
       clearTimeout(timer);
       faces = (res.headers.get("X-Faces") || "").split(";").filter(Boolean).map((t) => {
         const [x, y, w, h] = t.split(",").map(Number);
         return { x: x, y: y, w: w, h: h };
       }).filter((f) => [f.x, f.y, f.w, f.h].every((v) => isFinite(v) && v >= 0 && v <= 1) && f.w > 0 && f.h > 0);
-=======
->>>>>>> Stashed changes
       const left = parseInt(res.headers.get("X-Expires-In") || "", 10);
       if (left >= 0) startExpiry(left);
     } catch (e) {
       return showError(e && e.name === "AbortError"
-<<<<<<< Updated upstream
         ? "Das Laden dauert zu lange, die Verbindung ist zu langsam. Bitte noch einmal versuchen."
         : "Der Foto-Server ist gerade nicht erreichbar. Bitte noch einmal versuchen.", "net");
-=======
-        ? "Das Laden dauert zu lange (Verbindung zum Foto-Server zu langsam). Bitte Seite neu laden."
-        : "Der Foto-Server ist gerade nicht erreichbar. Bitte später noch einmal versuchen.");
-    } finally {
-      clearTimeout(timer);
->>>>>>> Stashed changes
     }
     const [logosLoaded] = await Promise.all([Promise.all([loadLogo("quer"), loadLogo("hochkant")]), loadProfile()]);
     $("logoWarning").classList.toggle("hidden", !logosLoaded.includes("fehler"));

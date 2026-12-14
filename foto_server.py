@@ -112,7 +112,6 @@ class State:
     camera_devices = []
     camera_selection = "auto"
     default_camera_selection = "auto"
-<<<<<<< Updated upstream
     trigger_key = None   # Funk-Auslöser: {"key": JS-Tastenname, "keysym": Tk-Name, "label": Anzeige} oder None
     remote_key = ""      # Schlüssel der Fernsteuerungs-Seite (aus dem Handy-Schlüssel abgeleitet)
     base_ttl = 10 * 60   # Aufbewahrungszeit aus --ttl (ein Profil kann sie überschreiben)
@@ -125,9 +124,7 @@ class State:
     profile_data = {}
     consent_dir = DATA_DIR / "consent"
     stats = {"taken": 0, "picked": set(), "up": 0, "down": 0, "voted": set(), "consent": 0}
-=======
     display_layout = "auto"
->>>>>>> Stashed changes
     laptop_commands = []
     laptop_page_seen = 0.0
     seq = 0
@@ -541,7 +538,6 @@ class Handler(BaseHTTPRequestHandler):
             say(f"  (keine Abruf-Kopie: {e})")
 
     @staticmethod
-<<<<<<< Updated upstream
     def write_sidecars(token, analysis, burst=1):
         """Gesichter (für den Hochkant-Ausschnitt) und Schärfe-Werte neben dem Foto ablegen."""
         if not analysis:
@@ -588,10 +584,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def save_photo(data, src="laptop", analysis=None, burst=1):
-=======
-    def save_photo(data, src="laptop"):
         """Original in voller Auflösung speichern und ein nicht erratbares Abhol-Token zurückgeben."""
->>>>>>> Stashed changes
         token = secrets.token_urlsafe(16)
         State.photos.mkdir(exist_ok=True)
         (State.photos / f"{token}.jpg").write_bytes(data)
@@ -639,13 +632,10 @@ class Handler(BaseHTTPRequestHandler):
                     "phone": phone_connected(), "seq": State.seq, "token": token,
                     "latest": latest, "tunnel": State.public_url is not None,
                     "camera_selection": State.camera_selection,
-<<<<<<< Updated upstream
                     "trigger_key": State.trigger_key,
                     "closed": not open_now(), "opens": opens_text(),
                     "stats": stats_public(),
-=======
                     "display_layout": State.display_layout,
->>>>>>> Stashed changes
                 })
 
         if path == "/laptop-commands":
@@ -690,12 +680,8 @@ class Handler(BaseHTTPRequestHandler):
 
         m = re.fullmatch(r"/logo/(quer|hochkant)\.svg", path)
         if m:
-<<<<<<< Updated upstream
-            logo_path = logo_file(m.group(1))
-=======
             # Über den Tunnel nur diese beiden Logos bereitstellen, keine beliebigen Dateien.
-            logo_path = ROOT / f"logo-{m.group(1)}.svg"
->>>>>>> Stashed changes
+            logo_path = logo_file(m.group(1))
             try:
                 data = logo_path.read_bytes()
             except OSError:
@@ -994,13 +980,8 @@ def cleanup_loop():
     while not State.stopping:
         now = time.time()
         if State.photos.is_dir():
-<<<<<<< Updated upstream
-            n = 0
-            for f in [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)]:
-=======
             expired = set()
-            for f in list(State.photos.glob("*.jpg")) + list(State.photos.glob("*.webp")):
->>>>>>> Stashed changes
+            for f in [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)]:
                 try:
                     if now - f.stat().st_mtime > State.ttl:
                         f.unlink()
@@ -1008,18 +989,13 @@ def cleanup_loop():
                             expired.add(f.stem)
                 except OSError:
                     pass
-<<<<<<< Updated upstream
-            if n:
-                say(f"  {n} abgelaufene(s) Foto(s) gelöscht")
+            if expired:
+                say(f"  {len(expired)} abgelaufene(s) Foto(s) gelöscht")
         is_open = open_now()
         if State.was_open and not is_open:
             say("Geschlossen: alle Fotos werden gelöscht")
             admin_delete(None)
         State.was_open = is_open
-=======
-            if expired:
-                say(f"  {len(expired)} abgelaufene(s) Foto(s) gelöscht")
->>>>>>> Stashed changes
         on = phone_connected()
         if on != State.was_phone:
             State.was_phone = on
@@ -1043,12 +1019,8 @@ def detect_lan_ip():
 
 
 def load_key(cli_key):
-<<<<<<< Updated upstream
-    f = DATA_DIR / ".pairkey"
-=======
     """Geprüften Schlüssel aus der Kommandozeile nutzen oder lokalen Schlüssel laden/erzeugen."""
-    f = ROOT / ".pairkey"
->>>>>>> Stashed changes
+    f = DATA_DIR / ".pairkey"
     if cli_key:
         if not KEY_RE.match(cli_key):
             sys.exit("--key: nur Buchstaben, Ziffern, _ und -, 6 bis 64 Zeichen")
@@ -1411,23 +1383,8 @@ def tunnel_loop(exes, port, order):
 
 
 def admin_snapshot():
-<<<<<<< Updated upstream
-    """Daten für das Admin-Fenster."""
-    photos = list_photos()
-=======
     """Aktuelle Admin-Ansicht mit Fotoalter, Kamera- und Layoutauswahl zusammenstellen."""
-    now = time.time()
-    photos = []
-    if State.photos.is_dir():
-        for f in State.photos.glob("*.jpg"):
-            try:
-                st = f.stat()
-            except OSError:
-                continue
-            photos.append({"token": f.stem, "path": str(f), "size": st.st_size, "age": int(now - st.st_mtime),
-                           "left": max(0, int(State.ttl - (now - st.st_mtime)))})
-    photos.sort(key=lambda p: p["age"])
->>>>>>> Stashed changes
+    photos = list_photos()
     with State.cond:
         camera_devices = list(State.camera_devices)
         camera_selection = State.camera_selection
@@ -1436,13 +1393,10 @@ def admin_snapshot():
     return {"phone": phone_connected(), "tunnel": State.public_url, "lan_url": lan_url(), "tls": State.tls,
             "ttl": State.ttl, "photos": photos, "log": list(LOG), "camera_devices": camera_devices,
             "camera_selection": camera_selection, "default_camera_selection": default_camera_selection,
-<<<<<<< Updated upstream
             "trigger_key": State.trigger_key, "remote_url": remote_url(), "pin_set": State.pin is not None,
             "hours": hours_text(), "closed": not open_now(), "profile": State.profile, "profiles": list_profiles(),
-            "stats": stats_public()}
-=======
+            "stats": stats_public(),
             "display_layout": display_layout}
->>>>>>> Stashed changes
 
 
 def admin_select_camera(selection):
@@ -1464,7 +1418,6 @@ def admin_select_camera(selection):
     say(f"Kameraquelle gewählt: {label}")
 
 
-<<<<<<< Updated upstream
 def save_settings():
     """Schreibt die lokalen Einstellungen (Standardkamera, Funk-Auslöser). Fehler als ValueError."""
     tmp = CAMERA_SETTINGS_FILE.with_suffix(".json.tmp")
@@ -1475,7 +1428,8 @@ def save_settings():
         os.replace(tmp, CAMERA_SETTINGS_FILE)
     except OSError as e:
         raise ValueError(f"Einstellung konnte nicht gespeichert werden: {e}") from e
-=======
+
+
 def admin_set_display_layout(layout):
     """Laptop-Anzeige automatisch oder fest rechts bzw. unten platzieren."""
     if layout not in ("auto", "side", "bottom"):
@@ -1484,7 +1438,6 @@ def admin_set_display_layout(layout):
         State.display_layout = layout
     labels = {"auto": "Automatik", "side": "manuell rechts", "bottom": "manuell unten"}
     say("Laptop-Anzeige: " + labels[layout])
->>>>>>> Stashed changes
 
 
 def admin_set_default_camera(selection):
@@ -1612,13 +1565,9 @@ def admin_export_log(path):
 
 
 def admin_shoot():
-<<<<<<< Updated upstream
-    """Fordert die geöffnete Laptop-Seite auf, ein Foto auszulösen."""
+    """Einen Auslöseauftrag für die geöffnete Laptop-Seite einreihen."""
     if not open_now():
         raise ValueError("Geschlossen, öffnet um " + opens_text() + ".")
-=======
-    """Einen Auslöseauftrag für die geöffnete Laptop-Seite einreihen."""
->>>>>>> Stashed changes
     with State.cond:
         if time.time() - State.laptop_page_seen > 5:
             raise ValueError("Laptop-Seite ist nicht geöffnet oder nicht erreichbar.")
@@ -1632,23 +1581,13 @@ def admin_delete(tokens=None):
     if tokens is None:
         files = [f for e in PHOTO_EXTS for f in State.photos.glob("*." + e)] if State.photos.is_dir() else []
     else:
-<<<<<<< Updated upstream
         files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in PHOTO_EXTS]
-    n = 0
-=======
-        files = [State.photos / f"{t}.{e}" for t in tokens if TOKEN_RE.match(t) for e in ("jpg", "webp")]
     deleted = set()
     failed = []
->>>>>>> Stashed changes
     for f in files:
         try:
             f.unlink()
             if f.suffix == ".jpg":
-<<<<<<< Updated upstream
-                n += 1
-        except OSError:
-            pass
-=======
                 deleted.add(f.stem)
         except FileNotFoundError:
             continue
@@ -1657,7 +1596,6 @@ def admin_delete(tokens=None):
     for name, error in failed:
         say(f"!! Admin: Foto-Datei {name} konnte nicht gelöscht werden: {error}")
     n = len(deleted)
->>>>>>> Stashed changes
     say(f"  Admin: {n} Foto(s) gelöscht")
     return n
 
@@ -1674,15 +1612,11 @@ def run_admin_window(auto_install=True):
         admin_gui.run({
             "snapshot": admin_snapshot, "title": "Foto-Aktion", "delete": admin_delete,
             "select_camera": admin_select_camera, "set_default_camera": admin_set_default_camera,
-<<<<<<< Updated upstream
             "set_trigger_key": admin_set_trigger_key, "set_pin": admin_set_pin, "check_pin": admin_check_pin,
             "set_hours": admin_set_hours, "set_profile": admin_set_profile, "consent_files": admin_consent_files,
             "consent_pick": admin_consent_pick, "open_consent_folder": admin_open_consent_folder,
             "export_log": admin_export_log,
-            "shoot": admin_shoot,
-=======
             "set_display_layout": admin_set_display_layout, "shoot": admin_shoot,
->>>>>>> Stashed changes
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except KeyboardInterrupt:

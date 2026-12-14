@@ -122,7 +122,6 @@
   }
 
   // ---------- Befehle vom Laptop ----------
-<<<<<<< Updated upstream
   // Serie aufnehmen und senden. Der Server wählt das beste Bild; bei geschlossenen Augen kommt {retake:true}.
   // Schlägt das Senden fehl (WLAN weg), bleibt die Serie in der Warteschlange und wird automatisch nachgesendet.
   const queue = [];
@@ -139,12 +138,6 @@
   }
 
   async function post(blobs, canRetake) {
-=======
-  async function shoot() {
-    // Das Foto in voller Auflösung erst auf Anfrage aufnehmen; die Vorschau wird separat gesendet.
-    flash();
-    const blob = await grab(CFG.MAX_SIZE, 0.94); // volle Qualität nur für das Foto
->>>>>>> Stashed changes
     const r = await fetch("/phone/photo", {
       method: "POST",
       headers: { "X-Key": key, "Content-Type": "application/octet-stream", "X-Burst": "1", "X-Can-Retake": canRetake ? "1" : "0" },
