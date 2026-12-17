@@ -1,10 +1,9 @@
-// Loads the shared palette and exposes it as CSS variables to every browser page.
+// Exposes the shared CSS palette to page scripts that draw images and confetti.
 (function () {
   "use strict";
 
   const root = document.documentElement;
-  const source = document.currentScript && document.currentScript.src;
-  const themeUrl = new URL("theme.json", source || location.href);
+  const styles = getComputedStyle(root);
   const cssNames = {
     background: "--background",
     background_end: "--background-end",
@@ -48,30 +47,25 @@
     photo_tag: "--photo-tag",
     photo_date: "--photo-date",
   };
-  const validColor = /^(#[0-9a-f]{3,8}|rgba?\([\d.,%\s]+\))$/i;
-
-  window.APP_THEME_READY = fetch(themeUrl, { cache: "no-store" })
-    .then((response) => {
-      if (!response.ok) throw new Error("theme.json konnte nicht geladen werden (" + response.status + ").");
-      return response.json();
-    })
-    .then((theme) => {
-      for (const [key, cssName] of Object.entries(cssNames)) {
-        const color = theme[key];
-        if (typeof color !== "string" || !validColor.test(color)) {
-          throw new Error("Ungültiger Farbwert in theme.json: " + key);
-        }
-        root.style.setProperty(cssName, color);
-      }
-      if (!Array.isArray(theme.confetti) || theme.confetti.length === 0
-          || theme.confetti.some((color) => typeof color !== "string" || !/^#[0-9a-f]{3,8}$/i.test(color))) {
-        throw new Error("Ungültige Konfetti-Farben in theme.json.");
-      }
-      window.APP_THEME = theme;
-      return theme;
-    })
-    .catch((error) => {
-      console.error("Farbpalette konnte nicht geladen werden; Standardfarben werden verwendet.", error);
-      return null;
-    });
+  const theme = {};
+  for (const [key, cssName] of Object.entries(cssNames)) {
+    const color = styles.getPropertyValue(cssName).trim();
+    if (!color) {
+      console.error("Farbwert fehlt in theme.css: " + cssName);
+      window.APP_THEME = null;
+      window.APP_THEME_READY = Promise.resolve(null);
+      return;
+    }
+    theme[key] = color;
+  }
+  theme.confetti = Array.from({ length: 5 }, (_, index) =>
+    styles.getPropertyValue("--confetti-" + (index + 1)).trim());
+  if (theme.confetti.some((color) => !color)) {
+    console.error("Konfetti-Farbwerte fehlen in theme.css.");
+    window.APP_THEME = null;
+    window.APP_THEME_READY = Promise.resolve(null);
+    return;
+  }
+  window.APP_THEME = theme;
+  window.APP_THEME_READY = Promise.resolve(theme);
 })();

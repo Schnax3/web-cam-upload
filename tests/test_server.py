@@ -129,11 +129,16 @@ class ServerTest(ServerBase):
             from PIL import Image
             self.assertEqual(Image.open(io.BytesIO(data)).format, "WEBP")
 
-    def test_theme_assets_are_served_to_local_pages(self):
-        st, headers, body = self.get("/theme.json")
+    def test_winter_mode_is_reported_in_laptop_status(self):
+        st, _, body = self.get("/status")
         self.assertEqual(st, 200)
-        self.assertTrue(headers["content-type"].startswith("application/json"))
-        self.assertIn("accent", json.loads(body))
+        self.assertFalse(json.loads(body)["winter_mode"])
+
+    def test_theme_assets_are_served_to_local_pages(self):
+        st, headers, body = self.get("/theme.css")
+        self.assertEqual(st, 200)
+        self.assertTrue(headers["content-type"].startswith("text/css"))
+        self.assertIn("--accent:", body.decode("utf-8"))
         self.assertEqual(self.get("/theme.js")[0], 200)
 
     def test_upload_rejects_non_jpeg(self):
@@ -149,7 +154,7 @@ class ServerTest(ServerBase):
         fwd = {"X-Forwarded-For": "203.0.113.5"}  # so sieht eine Anfrage über den Tunnel aus
         self.assertEqual(self.get("/img/" + token, fwd)[0], 200)            # Foto per Token: erlaubt
         for path in ("/status", "/info", "/stream", "/laptop-commands", "/remote/state", "/laptop.html",
-                     "/theme.json", "/theme.js"):
+                     "/theme.css", "/theme.js"):
             self.assertIn(self.get(path, dict(fwd, **{"X-Key": REMOTE_KEY}))[0], (403, 404), path)
         st, _, _ = self.request("POST", "/upload", make_jpeg(), dict(fwd, **{"Content-Type": "image/jpeg"}))
         self.assertEqual(st, 403)
@@ -372,6 +377,19 @@ def prepare_pin(folder):
     (Path(folder) / ".camera-settings.json").write_text(json.dumps({"pin": {"salt": salt, "hash": h}}))
 
 
+def prepare_winter_mode(folder):
+    (Path(folder) / ".camera-settings.json").write_text(json.dumps({"winter_mode": True}))
+
+
+class WinterModeTest(ServerBase):
+    PREPARE = staticmethod(prepare_winter_mode)
+
+    def test_winter_mode_is_loaded_from_saved_settings(self):
+        st, _, body = self.get("/status")
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(body)["winter_mode"])
+
+
 class PinBase(ServerBase):
     PREPARE = staticmethod(prepare_pin)
 
@@ -457,6 +475,52 @@ class SettingsTest(unittest.TestCase):
                 "assert s.State.trigger_key['key'] == 'PageDown'\n"
                 "s.admin_set_trigger_key(None)\n"
                 "assert json.loads(s.CAMERA_SETTINGS_FILE.read_text(encoding='utf-8'))['trigger_key'] is None\n"
+                "print('ok')\n"
+            )
+            r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True,
+                               env=dict(os.environ, FOTO_DATA_DIR=tmp), timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("ok", r.stdout)
+
+    def test_hot_reload_tracks_source_files_not_generated_data(self):
+        code = (
+            "import os, sys, tempfile\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "from run import source_signature\n"
+            "with tempfile.TemporaryDirectory() as root:\n"
+            "    base = Path(root)\n"
+            "    source = base / 'page.html'\n"
+            "    source.write_text('first')\n"
+            "    first = source_signature(root)\n"
+            "    source.write_text('second')\n"
+            "    assert source_signature(root) != first\n"
+            "    after_change = source_signature(root)\n"
+            "    ignored = base / 'photos'\n"
+            "    ignored.mkdir()\n"
+            "    (ignored / 'generated.py').write_text('data')\n"
+            "    assert source_signature(root) == after_change\n"
+            "print('ok')\n"
+        )
+        r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ok", r.stdout)
+
+    def test_winter_mode_persists_and_rejects_invalid_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = (
+                "import json\n"
+                "import foto_server as s\n"
+                "s.admin_set_winter_mode(True)\n"
+                "assert json.loads(s.CAMERA_SETTINGS_FILE.read_text(encoding='utf-8'))['winter_mode'] is True\n"
+                "s.admin_set_winter_mode(False)\n"
+                "assert json.loads(s.CAMERA_SETTINGS_FILE.read_text(encoding='utf-8'))['winter_mode'] is False\n"
+                "for bad in (1, None, 'true'):\n"
+                "    try:\n"
+                "        s.admin_set_winter_mode(bad)\n"
+                "    except ValueError:\n"
+                "        continue\n"
+                "    raise SystemExit('ungültiger Wintermodus wurde akzeptiert: %r' % (bad,))\n"
                 "print('ok')\n"
             )
             r = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), capture_output=True, text=True,

@@ -15,8 +15,27 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from pathlib import Path
 
-with (Path(__file__).with_name("theme.json")).open(encoding="utf-8") as theme_file:
-    THEME = json.load(theme_file)
+theme_css = Path(__file__).with_name("theme.css").read_text(encoding="utf-8")
+css_variables = dict(re.findall(r"^\s*(--[\w-]+)\s*:\s*([^;]+);", theme_css, re.MULTILINE))
+theme_keys = {
+    "background": "--background",
+    "panel": "--panel",
+    "text": "--text",
+    "muted": "--muted",
+    "accent": "--accent",
+    "success": "--ok",
+    "error": "--err",
+    "secondary": "--secondary",
+    "surface_dark": "--surface-dark",
+    "danger": "--danger",
+    "warning": "--warning",
+    "warning_panel": "--warning-panel",
+    "warning_text": "--warning-text",
+    "log_text": "--log-text",
+    "placeholder": "--placeholder",
+    "accent_text": "--accent-text",
+}
+THEME = {key: css_variables[variable] for key, variable in theme_keys.items()}
 
 BG = THEME["background"]
 PANEL = THEME["panel"]
@@ -194,6 +213,11 @@ def run(api, auto_close_ms=None):
         setting_combo.pack(fill="x")
         setting_combo.set(next((display for key, display in choices if key == saved), choices[0][1]))
 
+        winter_var = tk.BooleanVar(value=snapshot.get("winter_mode", False))
+        tk.Checkbutton(frame, text="Schneeflocken auf der Laptop-Anzeige",
+                       variable=winter_var, bg=PANEL, fg=TEXT, selectcolor=SURFACE_DARK,
+                       activebackground=PANEL, activeforeground=TEXT).pack(anchor="w", pady=(12, 0))
+
         def save_settings():
             """Standardkamera speichern; bei Fehler bleibt der Dialog geöffnet."""
             selection = lookup.get(setting_var.get())
@@ -247,6 +271,8 @@ def run(api, auto_close_ms=None):
                     if snapshot.get("pin_set") and not api["check_pin"](simpledialog.askstring("Lösch-PIN", "Aktuelle PIN:", show="*", parent=dialog) or ""):
                         raise ValueError("Falsche PIN.")
                     api["set_pin"](pin_var.get())
+                if winter_var.get() != snapshot.get("winter_mode", False):
+                    api["set_winter_mode"](winter_var.get())
                 api["set_default_camera"](selection)
             except (OSError, ValueError) as e:
                 messagebox.showerror("Einstellungen", str(e), parent=dialog)

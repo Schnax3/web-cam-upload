@@ -6,6 +6,7 @@ Foto-Aktion für den Aktionsstand: Foto aufnehmen → QR-Code erscheint → Besu
 - **Funk-Auslöser:** Im Admin-Fenster unten im Kasten „Kamera verwenden“ auf **Funk-Auslöser anlernen** klicken und die Taste am Auslöser (z. B. Presenter, Bluetooth-Fernauslöser) drücken. Die Taste wird gespeichert und löst danach genauso aus wie Enter (Enter bleibt immer aktiv). Sie wirkt, wenn das Admin-Fenster oder die Laptop-Seite im Vordergrund ist. Mit **✕** wird sie entfernt. Esc bricht das Anlernen ab.
 - **Fernsteuerung:** Im Admin-Fenster oben **📱 Fernsteuerung** öffnet einen QR-Code. Mit dem eigenen Handy (selbes WLAN) scannen: Dort kann man auslösen und Fotos ansehen und löschen. Der Link hat einen eigenen Schlüssel (nicht der der Handy-Kamera), die Seite geht nur im WLAN, nicht über den Tunnel.
 - **Standardkamera:** Im Admin-Fenster über **Einstellungen** eine Standardkamera festlegen. Sie wird sofort aktiviert und lokal gespeichert (`.camera-settings.json`), damit sie beim nächsten Start wieder ausgewählt wird.
+- **Wintermodus:** Unter **Einstellungen** Schneeflocken, einen frostigen Rand und ein eigenes Winter-Rentier auf der Laptop-Anzeige ein- oder ausschalten. Die Einstellung bleibt nach einem Neustart erhalten; der QR-Code wird nicht verdeckt.
 - **Für den Stand gebaut:** Ist das Handy (quer gehalten) verbunden, zeigt der Laptop nur noch dessen Livebild im Vollbild. Transparente weiße Rahmen markieren die mittigen **3:4- und 9:16-Hochkant-Ausschnitte**. Besucher laden ihr Foto **quer oder hochkant** (Mitte des Querbilds) herunter.
 - **Alles läuft lokal.** Nur das Abholen der Fotos geht über das Internet (GitHub-Pages-Seite + Tunnel).
 - **ngrok ist der Standard-Tunnel.** ngrok muss installiert und mit einem eigenen Authtoken eingerichtet sein. Alternativ kann Cloudflare gewählt werden. Wenn der gewählte Tunnel nicht klappt, versucht der Server automatisch `ssh` (localhost.run).
@@ -115,10 +116,10 @@ Windows fragt, ob Python im Netzwerk kommunizieren darf. **Zugriff in privaten N
 
 ### Starten
 
-Windows: Doppelklick auf **`start.bat`**. Linux/macOS: **`./start.sh`**. Oder im Terminal:
+Windows: Doppelklick auf **`start.bat`**. Linux/macOS: **`./start.sh`**. Beide Startskripte laden den Server bei Änderungen an Python-, HTML-, CSS-, JavaScript- oder SVG-Dateien automatisch neu; die Laptop-Seite wird dabei aktualisiert. Ohne automatisches Neuladen direkt mit `python run.py` starten. Oder im Terminal:
 
 ```
-python run.py
+python run.py --reload
 ```
 
 Ausgabe, z. B.:
@@ -230,9 +231,9 @@ Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/
 
 Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Neuladen. `foto.html` auf GitHub Pages liest `config.js` nicht.
 
-### `theme.json`
+### `theme.css`
 
-Alle Oberflächenfarben und Standardverläufe kannst du gemeinsam in `theme.json` anpassen. Ändere dort die Hex-Farbwerte (zum Beispiel `accent`, `background`, `panel`, `text`, `success`, `error` oder `warning`). `background`/`background_end` steuern den Seitenverlauf; `accent`/`accent_end` den Verlauf der Hauptschaltflächen. Weitere Werte passen unter anderem Foto-Rahmen, Statusanzeigen und Konfetti an. Die Browserseiten und das Admin-Fenster verwenden dieselbe Palette; das native Admin-Fenster nutzt solide Farben. Die QR-Codes bleiben absichtlich schwarz auf weiß, damit sie zuverlässig scannbar sind. Nach einer Änderung die Browserseite neu laden und das Programm für die Admin-Farben neu starten.
+Alle Oberflächenfarben und Verläufe stehen zentral in `theme.css` als CSS-Farbvariablen. Ändere dort Werte wie `--accent`, `--background`, `--panel`, `--text`, `--ok`, `--err` oder `--warning`; `--background`/`--background-end` steuern den Seitenverlauf und `--accent`/`--accent-end` den Verlauf der Hauptschaltflächen. Auch Fotorahmen, Statusanzeigen und Konfetti sind dort anpassbar. Die Browserseiten und das Admin-Fenster lesen dieselbe Datei; das native Admin-Fenster stellt Verläufe als Vollfarben dar. Die QR-Codes bleiben absichtlich schwarz auf weiß, damit sie zuverlässig scannbar sind. Nach einer Änderung die Browserseite neu laden und das Programm für die Admin-Farben neu starten.
 
 ### `run.py` (Optionen, gelten auch für `foto_server.py`)
 

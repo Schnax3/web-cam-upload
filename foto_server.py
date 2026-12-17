@@ -71,7 +71,7 @@ STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8",
 }
-LAN_FILES = {"handy.html", "fern.html", "style.css", "config.js", "theme.js", "theme.json"}  # das darf ein Handy im WLAN laden
+LAN_FILES = {"handy.html", "fern.html", "style.css", "theme.css", "config.js", "theme.js"}  # das darf ein Handy im WLAN laden
 
 
 def say(*parts):
@@ -126,6 +126,8 @@ class State:
     consent_dir = DATA_DIR / "consent"
     stats = {"taken": 0, "picked": set(), "up": 0, "down": 0, "voted": set(), "consent": 0}
     display_layout = "auto"
+    winter_mode = False
+    instance_id = secrets.token_urlsafe(8)
     update = None        # {"ahead": Anzahl neuer Änderungen auf GitHub, "message": letzte Beschreibung} oder None
     laptop_commands = []
     laptop_page_seen = 0.0
@@ -638,6 +640,8 @@ class Handler(BaseHTTPRequestHandler):
                     "closed": not open_now(), "opens": opens_text(),
                     "stats": stats_public(),
                     "display_layout": State.display_layout,
+                    "winter_mode": State.winter_mode,
+                    "instance_id": State.instance_id,
                 })
 
         if path == "/laptop-commands":
@@ -1496,7 +1500,7 @@ def admin_snapshot():
             "trigger_key": State.trigger_key, "remote_url": remote_url(), "pin_set": State.pin is not None,
             "hours": hours_text(), "closed": not open_now(), "profile": State.profile, "profiles": list_profiles(),
             "stats": stats_public(), "update": State.update,
-            "display_layout": display_layout}
+            "display_layout": display_layout, "winter_mode": State.winter_mode}
 
 
 def admin_select_camera(selection):
@@ -1524,7 +1528,8 @@ def save_settings():
     try:
         tmp.write_text(json.dumps({"default_camera": State.default_camera_selection,
                                    "trigger_key": State.trigger_key, "pin": State.pin,
-                                   "hours": hours_text(), "profile": State.profile}), encoding="utf-8")
+                                   "hours": hours_text(), "profile": State.profile,
+                                   "winter_mode": State.winter_mode}), encoding="utf-8")
         os.replace(tmp, CAMERA_SETTINGS_FILE)
     except OSError as e:
         raise ValueError(f"Einstellung konnte nicht gespeichert werden: {e}") from e
@@ -1538,6 +1543,20 @@ def admin_set_display_layout(layout):
         State.display_layout = layout
     labels = {"auto": "Automatik", "side": "manuell rechts", "bottom": "manuell unten"}
     say("Laptop-Anzeige: " + labels[layout])
+
+
+def admin_set_winter_mode(enabled):
+    """Schneeflocken auf der Laptop-Anzeige ein- oder ausschalten und Auswahl speichern."""
+    if not isinstance(enabled, bool):
+        raise ValueError("Wintermodus muss aktiviert oder deaktiviert sein.")
+    previous = State.winter_mode
+    State.winter_mode = enabled
+    try:
+        save_settings()
+    except ValueError:
+        State.winter_mode = previous
+        raise
+    say("Wintermodus: " + ("Schneeflocken an" if enabled else "aus"))
 
 
 def admin_set_default_camera(selection):
@@ -1717,6 +1736,7 @@ def run_admin_window(auto_install=True):
             "consent_pick": admin_consent_pick, "open_consent_folder": admin_open_consent_folder,
             "export_log": admin_export_log, "selftest": run_selftest,
             "set_display_layout": admin_set_display_layout, "shoot": admin_shoot,
+            "set_winter_mode": admin_set_winter_mode,
             "install": lambda name, pip_name=None: ensure_package(name, pip_name, "für das Admin-Fenster", auto_install),
         })
     except KeyboardInterrupt:
@@ -1794,6 +1814,11 @@ def main():
     State.default_camera_selection = default_camera
     State.camera_selection = default_camera
     sv = saved_settings if isinstance(saved_settings, dict) else {}
+    winter_mode = sv.get("winter_mode", False)
+    if not isinstance(winter_mode, bool):
+        say("!! Ungültige gespeicherte Wintermodus-Einstellung; ausgeschaltet.")
+        winter_mode = False
+    State.winter_mode = winter_mode
     pin = sv.get("pin")
     if isinstance(pin, dict) and isinstance(pin.get("salt"), str) and isinstance(pin.get("hash"), str):
         State.pin = {"salt": pin["salt"], "hash": pin["hash"]}
@@ -1887,7 +1912,7 @@ def main():
         say("Der Tunnel startet im Hintergrund, die Abhol-Adresse erscheint gleich im Protokoll.")
     say("Beenden mit Strg+C\n")
 
-    if not args.no_browser:
+    if not args.no_browser and not os.environ.get("FOTO_NO_BROWSER"):
         try:
             # Das vorhandene Browserfenster bevorzugen; ein neuer Tab bleibt browserabhängig.
             webbrowser.open(f"http://localhost:{args.port}/", new=0, autoraise=True)

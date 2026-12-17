@@ -9,6 +9,22 @@
   html, body { height: 100%; overflow: hidden; }
   body { cursor: default; }
   body.idle { cursor: none; }
+  body.winter-mode::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    pointer-events: none;
+    border: 10px solid rgba(220, 244, 255, .22);
+    box-shadow: inset 0 0 34px 8px rgba(220, 244, 255, .16);
+    background:
+      radial-gradient(ellipse at 0 0, rgba(235, 250, 255, .22), transparent 22%),
+      radial-gradient(ellipse at 100% 0, rgba(235, 250, 255, .18), transparent 20%),
+      radial-gradient(ellipse at 0 100%, rgba(235, 250, 255, .16), transparent 22%),
+      radial-gradient(ellipse at 100% 100%, rgba(235, 250, 255, .2), transparent 22%),
+      rgba(220, 244, 255, .025);
+    backdrop-filter: blur(.5px) saturate(.9);
+  }
 
   /* Breiter Livebild-Bereich, schmale Seitenleiste */
   #app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 25vw, 360px); width: 100vw; height: 100vh; }
@@ -17,6 +33,24 @@
   #live { position: relative; background: var(--black); overflow: hidden; }
   #live video, #live img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #live video.mirror { transform: scaleX(-1); }
+  #snow { position: absolute; inset: 0; z-index: 2; overflow: hidden; display: none; pointer-events: none; }
+  #snow.active { display: block; }
+  .snowflake {
+    position: absolute;
+    top: -10vh;
+    color: var(--white);
+    opacity: .85;
+    font-size: var(--snow-size);
+    line-height: 1;
+    text-shadow: 0 0 5px var(--shadow-strong);
+    animation: snow-fall var(--snow-duration) linear var(--snow-delay) infinite;
+  }
+  @keyframes snow-fall {
+    to { transform: translate3d(var(--snow-drift), 110vh, 0) rotate(360deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .snowflake { animation: none; }
+  }
   .note { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; text-align: center; }
 
   #counter { position: absolute; left: 1rem; top: 1rem; z-index: 3; padding: .3em .8em; border-radius: 999px; background: var(--overlay-soft); color: var(--photo-border); font-size: .95rem; pointer-events: none; }
@@ -25,7 +59,20 @@
   #closed h2 { margin: 0; font-size: clamp(1.4rem, 3vw, 2.4rem); }
   #side { position: relative; min-width: 0; background: var(--panel); display: flex; align-items: center; justify-content: center; padding: clamp(.75rem, 1.5vw, 1.5rem); text-align: center; overflow: hidden; }
   #app.layout-bottom #side { padding: .5rem 1rem; }
-  .view { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(.5rem, 1.2vh, 1rem); width: 100%; min-width: 0; }
+  #winterScene { position: absolute; inset: auto 0 0; z-index: 0; height: clamp(88px, 16vh, 150px); display: none; pointer-events: none; }
+  body.winter-mode #winterScene { display: block; }
+  .winter-deer { position: absolute; right: 12px; bottom: 20px; width: clamp(82px, 11vw, 138px); height: auto; opacity: .9; }
+  .winter-snowbank {
+    position: absolute;
+    left: -5%;
+    right: -5%;
+    bottom: -14px;
+    height: 48px;
+    border-radius: 50% 50% 0 0 / 35% 35% 0 0;
+    background: linear-gradient(180deg, rgba(248, 253, 255, .96), rgba(207, 231, 244, .88));
+    box-shadow: 0 -5px 18px rgba(220, 244, 255, .32);
+  }
+  .view { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(.5rem, 1.2vh, 1rem); width: 100%; min-width: 0; }
   #app.layout-bottom .view { flex-direction: row; flex-wrap: wrap; gap: .5rem 1rem; }
   .view h2 { margin: 0; font-size: clamp(1.1rem, 1.8vw, 1.6rem); }
   .view p { margin: 0; color: var(--muted); font-size: clamp(.85rem, 1.1vw, 1rem); max-width: 28rem; }
@@ -33,6 +80,8 @@
   #app.layout-bottom .qr { width: min(18vh, 12rem); }
   #photoPreview { display: block; width: min(100%, 18rem); max-height: 20vh; object-fit: contain; border: 2px solid var(--photo-border); border-radius: 10px; background: var(--black); }
   #app.layout-bottom #photoPreview { width: min(20vh, 12rem); max-height: 14vh; }
+  #app.layout-bottom .winter-deer { width: 76px; right: 4px; bottom: 14px; }
+  #app.layout-bottom .winter-snowbank { height: 32px; }
   .big { font-size: clamp(4rem, 10vw, 9rem); line-height: 1; }
   #app.layout-bottom .big { font-size: clamp(2rem, 5vh, 4rem); }
   .spinner { width: 4rem; height: 4rem; border: 6px solid var(--secondary); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; }
@@ -55,6 +104,7 @@
   <section id="live">
     <video id="video" class="mirror" autoplay playsinline muted></video>
     <img id="phoneStream" class="hidden" alt="">
+    <div id="snow" aria-hidden="true"></div>
     <div id="portraitFrame34" aria-hidden="true"></div>
     <div id="portraitFrame916" aria-hidden="true"></div>
     <div id="count" class="count"></div>
@@ -64,6 +114,25 @@
   </section>
 
   <section id="side">
+    <div id="winterScene" aria-hidden="true">
+      <svg class="winter-deer" viewBox="0 0 160 120" xmlns="http://www.w3.org/2000/svg">
+        <g fill="none" stroke="#d8effa" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+          <path d="M119 39 116 24 108 15m8 9 10-10m-11 20-12-10m19 4 2-15m-2 15 11-8m-11 1 9-12"/>
+        </g>
+        <g fill="#a96c49">
+          <ellipse cx="70" cy="68" rx="33" ry="19"/>
+          <path d="m88 59 18-22 12 4-10 34-15 9z"/>
+          <path d="m106 39 8-12 17 2 10 8-5 8-19-2-8 7z"/>
+          <path d="m49 78-3 27h7l8-25m25-1 5 26h7l1-30"/>
+          <path d="m123 76 2 27h7l5-31"/>
+          <path d="m38 64-14-8 2 13 13 4z"/>
+        </g>
+        <path d="m104 48 18 2-4 7-16-2z" fill="#91c5da"/>
+        <path d="M137 38h3" stroke="#49352c" stroke-linecap="round" stroke-width="3"/>
+        <path d="m48 64 6-7 6 7-6 7z" fill="#f3d9b8" opacity=".8"/>
+      </svg>
+      <div class="winter-snowbank"></div>
+    </div>
     <!-- Noch kein Foto -->
     <div id="vWait" class="view hidden">
       <div class="big">📸</div>
@@ -97,6 +166,19 @@
   const fit = CFG.VIEW_FIT === "contain" ? "contain" : "cover";
   $("video").style.objectFit = fit;
   $("phoneStream").style.objectFit = fit;
+  const snow = $("snow");
+  for (let i = 0; i < 32; i++) {
+    const flake = document.createElement("span");
+    const duration = 8 + Math.random() * 12;
+    flake.className = "snowflake";
+    flake.textContent = "❄";
+    flake.style.left = (Math.random() * 100) + "%";
+    flake.style.setProperty("--snow-size", (10 + Math.random() * 16) + "px");
+    flake.style.setProperty("--snow-duration", duration + "s");
+    flake.style.setProperty("--snow-delay", (-Math.random() * duration) + "s");
+    flake.style.setProperty("--snow-drift", ((Math.random() - 0.5) * 18) + "vw");
+    snow.appendChild(flake);
+  }
 
   let busy = false;
   let phoneOn = false;
@@ -174,6 +256,7 @@
   let lastCameraSelection = null;
   let lastReportedCameraList = "";
   let lastCameraListReport = 0;
+  let serverInstanceId = null;
   let seqSeen = null;
   let photo = { state: "none" };          // none | uploading | ready
   let photoGen = 0;
@@ -454,6 +537,11 @@
     // Statusabfragen übertragen Fotoänderungen und Kameraauswahl aus dem Admin-Fenster.
     try {
       const s = await WCU.serverStatus();
+      if (serverInstanceId && s.instance_id !== serverInstanceId) {
+        window.location.reload();
+        return;
+      }
+      serverInstanceId = s.instance_id || serverInstanceId;
       if (seqSeen === null) {
         seqSeen = s.seq;
         // Seite neu geladen: QR zum letzten Foto gleich wieder zeigen
@@ -479,6 +567,8 @@
       }
       applyCameraSelection(s.camera_selection, s.phone);
       applyDisplayLayout(s.display_layout);
+      snow.classList.toggle("active", !!s.winter_mode);
+      document.body.classList.toggle("winter-mode", !!s.winter_mode);
       // Separate Befehlswarteschlange, damit Statusabfragen keinen Auslösebefehl verbrauchen.
       const commands = await WCU.laptopCommands();
       if (commands.commands.includes("shoot")) shoot();
