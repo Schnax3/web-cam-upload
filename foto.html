@@ -8,7 +8,7 @@
 <title>Dein Foto</title>
 <link rel="stylesheet" href="style.css">
 <style>
-  :root { --card: #171e30; --line: #26304a; }
+  :root { --line: var(--border); }
   html { -webkit-text-size-adjust: 100%; }
   body { height: auto; min-height: 100%; padding: 0; }
   .page { max-width: 34rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + .5rem) .8rem .8rem; display: flex; flex-direction: column; gap: .6rem; }
@@ -18,16 +18,16 @@
   /* Restzeit */
   .timer { position: relative; overflow: hidden; border-radius: 999px; background: var(--card); padding: .35em .9em; font-size: .85rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .timer i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--ok); transform-origin: left; transition: transform 1s linear, background .4s; }
-  .timer.warn { color: #ffb347; } .timer.warn i { background: #ffb347; }
+  .timer.warn { color: var(--warning); } .timer.warn i { background: var(--warning); }
   .timer.crit { color: var(--err); animation: pulse 1.2s ease-in-out infinite; } .timer.crit i { background: var(--err); }
-  @keyframes pulse { 50% { background: rgba(255, 84, 112, .18); } }
+  @keyframes pulse { 50% { background: var(--error-soft); } }
 
   /* Laden */
   .skeleton { background: var(--card); border-radius: 18px; aspect-ratio: 16 / 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; overflow: hidden; position: relative; }
-  .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .06) 50%, transparent 70%); animation: shimmer 1.6s infinite; }
+  .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, var(--shimmer) 50%, transparent 70%); animation: shimmer 1.6s infinite; }
   @keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   .skeleton .emoji { font-size: 2.6rem; }
-  .loadbar { width: 55%; height: 6px; border-radius: 3px; background: #2b3550; overflow: hidden; }
+  .loadbar { width: 55%; height: 6px; border-radius: 3px; background: var(--secondary); overflow: hidden; }
   .loadbar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s; }
   #loading .hint { text-align: center; }
 
@@ -40,7 +40,7 @@
   /* Foto */
   #stage { display: flex; flex-direction: column; gap: .6rem; padding-bottom: 5.2rem; }
   .photo { display: flex; justify-content: center; }
-  #main { width: auto; height: auto; max-width: 100%; max-height: 52vh; max-height: 52dvh; border-radius: 14px; background: #000; display: block; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); }
+  #main { width: auto; height: auto; max-width: 100%; max-height: 52vh; max-height: 52dvh; border-radius: 14px; background: var(--black); display: block; box-shadow: 0 10px 40px var(--shadow); }
 
   /* Einstellungen */
   .panel { background: var(--card); border-radius: 16px; padding: .6rem; display: flex; flex-direction: column; gap: .4rem; }
@@ -50,13 +50,13 @@
   .acc > * + * { margin-top: .4rem; }
   .label { font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: .4rem; }
   .label:first-child { margin-top: 0; }
-  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #0f1420; border-radius: 12px; padding: 3px; gap: 3px; }
+  .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--background); border-radius: 12px; padding: 3px; gap: 3px; }
   .seg button { background: transparent; color: var(--muted); border-radius: 9px; padding: .35em .2em; font-size: .8rem; min-height: 38px; display: flex; flex-direction: column; align-items: center; gap: .15rem; line-height: 1.1; }
   .seg button b { display: block; border: 2px solid currentColor; border-radius: 3px; }
-  .seg button.active { background: var(--accent); color: #fff; }
+  .seg button.active { background: linear-gradient(120deg, var(--accent), var(--accent-end)); color: var(--accent-text); }
   .tabs { display: flex; gap: .4rem; }
   .tabs button { background: transparent; color: var(--muted); padding: .25em .8em; font-size: .8rem; border-radius: 999px; border: 1px solid var(--line); }
-  .tabs button.active { background: #2b3550; color: var(--text); border-color: #2b3550; }
+  .tabs button.active { background: var(--secondary); color: var(--text); border-color: var(--secondary); }
   .filters { display: grid; grid-template-columns: repeat(5, 1fr); gap: .3rem; width: 100%; }
   .filters button { background: transparent; padding: 0; border-radius: 12px; border: 2px solid transparent; color: var(--muted); font-size: .68rem; font-weight: 500; min-width: 0; }
   .filters button canvas { display: block; width: 100%; aspect-ratio: 1; height: auto; border-radius: 9px; }
@@ -65,38 +65,38 @@
   .chips { display: flex; flex-wrap: wrap; gap: .35rem; }
   .chips button { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: .3em .7em; font-size: .8rem; border-radius: 999px; min-height: 34px; }
   .chips button::before { content: "○ "; }
-  .chips button.on { background: rgba(255, 107, 61, .14); border-color: var(--accent); color: var(--text); }
+  .chips button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
   .chips button.on::before { content: "✓ "; color: var(--accent); }
   .hint { color: var(--muted); font-size: .82rem; margin: 0; text-align: center; }
   .note { color: var(--muted); font-size: .8rem; margin: 0; }
 
   /* feste Leiste unten */
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 1rem .8rem calc(env(safe-area-inset-bottom) + .5rem); background: linear-gradient(to top, var(--bg) 62%, rgba(15, 20, 32, 0)); }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 1rem .8rem calc(env(safe-area-inset-bottom) + .5rem); background: linear-gradient(to top, var(--background) 62%, transparent); }
   .bar .in { max-width: 34rem; margin: 0 auto; display: flex; gap: .6rem; }
   .bar button { font-size: 1rem; padding: .7em 1em; min-height: 48px; border-radius: 14px; }
-  .bar .primary { flex: 1; box-shadow: 0 6px 24px rgba(255, 107, 61, .35); }
+  .bar .primary { flex: 1; box-shadow: 0 6px 24px var(--accent-shadow); }
   .bar .secondary { flex: 0 0 auto; }
-  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 5rem); transform: translate(-50%, 20px); background: #22304d; color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 5rem); transform: translate(-50%, 20px); background: var(--surface); color: var(--text); padding: .7em 1.1em; border-radius: 14px; box-shadow: 0 8px 30px var(--shadow); opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; max-width: 90vw; text-align: center; font-size: .92rem; z-index: 5; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .photo .wrap { position: relative; display: inline-block; line-height: 0; max-width: 100%; touch-action: pan-y; }
   .photo .wrap #main { touch-action: inherit; }
   #cmp { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; pointer-events: none; clip-path: inset(0 50% 0 0); }
-  #cmpLine { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 6px rgba(0, 0, 0, .6); pointer-events: none; }
+  #cmpLine { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1.5px; background: var(--white); box-shadow: 0 0 6px var(--shadow-strong); pointer-events: none; }
   input[type=range] { width: 100%; accent-color: var(--accent); min-height: 32px; }
   .row { display: flex; gap: .6rem; align-items: center; }
   .row label { flex: 0 0 5.4rem; font-size: .85rem; color: var(--muted); }
   .row.wrap2 { flex-wrap: wrap; }
-  .mini { background: #0f1420; color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: .5em .9em; min-height: 40px; font-size: .88rem; font-weight: 600; }
+  .mini { background: var(--background); color: var(--text); border: 1px solid var(--line); border-radius: 12px; padding: .5em .9em; min-height: 40px; font-size: .88rem; font-weight: 600; }
   .mini[aria-pressed=true] { border-color: var(--accent); }
   .compare-labels { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: -.2rem; }
   .check { display: flex; gap: .7rem; align-items: flex-start; font-size: .9rem; line-height: 1.35; }
   .check input { width: 1.4rem; height: 1.4rem; flex: 0 0 auto; margin-top: .1rem; accent-color: var(--accent); }
   .linklist { display: flex; flex-direction: column; gap: .4rem; }
-  .linklist a { display: block; background: #0f1420; border: 1px solid var(--line); border-radius: 12px; padding: .7em 1em; color: var(--text); text-decoration: none; font-weight: 600; }
+  .linklist a { display: block; background: var(--background); border: 1px solid var(--line); border-radius: 12px; padding: .7em 1em; color: var(--text); text-decoration: none; font-weight: 600; }
   #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9; }
   .top .right { display: flex; align-items: center; gap: .5rem; }
-  #bigBtn { background: #2b3550; padding: .3em .7em; border-radius: 999px; font-size: .85rem; min-height: 32px; }
-  :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #bigBtn { background: var(--secondary); padding: .3em .7em; border-radius: 999px; font-size: .85rem; min-height: 32px; }
+  :focus-visible { outline: 3px solid var(--white); outline-offset: 2px; }
   html.big { font-size: 120%; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
@@ -175,6 +175,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
+<script src="theme.js"></script>
 <script>
 (function () {
   "use strict";
@@ -437,9 +438,10 @@
   let frameOn = !!CFG.FRAME_DEFAULT;
   const frameLines = () => {
     const lines = [];
-    if (CFG.FRAME_TEXT) lines.push({ t: String(CFG.FRAME_TEXT), c: "#2a2a2a" });
-    if (CFG.FRAME_TAG) lines.push({ t: String(CFG.FRAME_TAG), c: "#b4532a" });
-    if (CFG.FRAME_DATE !== false) lines.push({ t: new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }), c: "#6b6b6b" });
+    const theme = window.APP_THEME || {};
+    if (CFG.FRAME_TEXT) lines.push({ t: String(CFG.FRAME_TEXT), c: theme.photo_text || "#2a2a2a" });
+    if (CFG.FRAME_TAG) lines.push({ t: String(CFG.FRAME_TAG), c: theme.photo_tag || "#b4532a" });
+    if (CFG.FRAME_DATE !== false) lines.push({ t: new Date().toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }), c: theme.photo_date || "#6b6b6b" });
     return lines.slice(0, 3);
   };
   const frameAvailable = () => !!CFG.FRAME_TEXT || !!CFG.FRAME_TAG || CFG.FRAME_DATE !== false || CFG.FRAME_PLAIN === true;
@@ -453,7 +455,7 @@
     target.width = w + 2 * side;
     target.height = h + side + bottom;
     const ctx = target.getContext("2d");
-    ctx.fillStyle = "#fbfaf6";
+    ctx.fillStyle = (window.APP_THEME && window.APP_THEME.photo_paper) || "#fbfaf6";
     ctx.fillRect(0, 0, target.width, target.height);
     ctx.drawImage(photo, side, side);
     if (!n) return;
@@ -850,7 +852,7 @@
     const cv = $("confetti"), ctx = cv.getContext("2d");
     cv.width = innerWidth;
     cv.height = innerHeight;
-    const colors = ["#ff6b3d", "#3ddc97", "#ffd166", "#4cc9f0", "#f72585"];
+    const colors = (window.APP_THEME && window.APP_THEME.confetti) || ["#ff6b3d", "#3ddc97", "#ffd166", "#4cc9f0", "#f72585"];
     const parts = Array.from({ length: 80 }, () => ({
       x: innerWidth / 2 + (Math.random() - 0.5) * 120, y: innerHeight * 0.8,
       vx: (Math.random() - 0.5) * 12, vy: -9 - Math.random() * 9,
@@ -888,6 +890,7 @@
 
   async function load() {
     // Foto per Token und lokale Overlays laden, bevor der Bildeditor aufgebaut wird.
+    if (window.APP_THEME_READY) await window.APP_THEME_READY;
     let blob;
     let timer;
     try {

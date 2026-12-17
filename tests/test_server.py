@@ -129,6 +129,13 @@ class ServerTest(ServerBase):
             from PIL import Image
             self.assertEqual(Image.open(io.BytesIO(data)).format, "WEBP")
 
+    def test_theme_assets_are_served_to_local_pages(self):
+        st, headers, body = self.get("/theme.json")
+        self.assertEqual(st, 200)
+        self.assertTrue(headers["content-type"].startswith("application/json"))
+        self.assertIn("accent", json.loads(body))
+        self.assertEqual(self.get("/theme.js")[0], 200)
+
     def test_upload_rejects_non_jpeg(self):
         st, _, _ = self.request("POST", "/upload", b"kein jpeg", {"Content-Type": "image/jpeg"})
         self.assertEqual(st, 400)
@@ -141,7 +148,8 @@ class ServerTest(ServerBase):
         token = self.upload()
         fwd = {"X-Forwarded-For": "203.0.113.5"}  # so sieht eine Anfrage über den Tunnel aus
         self.assertEqual(self.get("/img/" + token, fwd)[0], 200)            # Foto per Token: erlaubt
-        for path in ("/status", "/info", "/stream", "/laptop-commands", "/remote/state", "/laptop.html"):
+        for path in ("/status", "/info", "/stream", "/laptop-commands", "/remote/state", "/laptop.html",
+                     "/theme.json", "/theme.js"):
             self.assertIn(self.get(path, dict(fwd, **{"X-Key": REMOTE_KEY}))[0], (403, 404), path)
         st, _, _ = self.request("POST", "/upload", make_jpeg(), dict(fwd, **{"Content-Type": "image/jpeg"}))
         self.assertEqual(st, 403)

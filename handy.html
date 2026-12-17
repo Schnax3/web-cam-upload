@@ -7,17 +7,17 @@
 <link rel="stylesheet" href="style.css">
 <style>
   html, body { overflow: hidden; }
-  body { position: fixed; inset: 0; background: #000; }
+  body { position: fixed; inset: 0; background: var(--black); }
   video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
   video.mirror { transform: scaleX(-1); }
   /* kompakt: ein kleiner Punkt in der Ecke, Text nur bei Meldungen */
   .top { position: absolute; top: 0; left: 0; padding: calc(env(safe-area-inset-top) + .4rem) .5rem 0; display: flex; align-items: center; gap: .4rem; pointer-events: none; }
-  .top .status { background: rgba(0, 0, 0, .5); font-size: .7rem; padding: .15em .6em; }
+  .top .status { background: var(--overlay-medium); font-size: .7rem; padding: .15em .6em; }
   .top .status.ok { font-size: 0; padding: 0; width: .7rem; height: .7rem; background: var(--ok); } /* verbunden: nur ein grüner Punkt */
   #msg { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem; text-align: center; }
   #msg p { color: var(--muted); max-width: 26rem; }
-  #rot { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .8); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; text-align: center; font-size: 4rem; }
-  #rot p { font-size: 1.3rem; margin: 0; color: #fff; }
+  #rot { position: absolute; inset: 0; z-index: 5; background: var(--overlay-strong); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; text-align: center; font-size: 4rem; }
+  #rot p { font-size: 1.3rem; margin: 0; color: var(--white); }
 </style>
 </head>
 <body>
@@ -30,6 +30,7 @@
 <div class="top"><span id="conn" class="status" role="status">Verbinde …</span><span id="note" class="status hidden"></span></div>
 
 <script src="config.js"></script>
+<script src="theme.js"></script>
 <script>
 (function () {
   "use strict";

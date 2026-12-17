@@ -8,18 +8,34 @@ beendet (nach Rückfrage) den Server.
 from __future__ import annotations
 
 import datetime
+import json
 import re
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
+from pathlib import Path
 
-BG = "#0f1420"
-PANEL = "#1a2133"
-TEXT = "#f2f5fb"
-MUTED = "#98a2b8"
-ACCENT = "#ff6b3d"
-OK = "#3ddc97"
-ERR = "#ff5470"
+with (Path(__file__).with_name("theme.json")).open(encoding="utf-8") as theme_file:
+    THEME = json.load(theme_file)
+
+BG = THEME["background"]
+PANEL = THEME["panel"]
+TEXT = THEME["text"]
+MUTED = THEME["muted"]
+ACCENT = THEME["accent"]
+OK = THEME["success"]
+ERR = THEME["error"]
+SECONDARY = THEME["secondary"]
+SURFACE_DARK = THEME["surface_dark"]
+DANGER = THEME["danger"]
+WARNING = THEME["warning"]
+WARNING_PANEL = THEME["warning_panel"]
+WARNING_TEXT = THEME["warning_text"]
+LOG_TEXT = THEME["log_text"]
+PLACEHOLDER = THEME["placeholder"]
+BUTTON_TEXT = THEME["accent_text"]
+QR_WHITE = "#ffffff"
+QR_BLACK = "#000000"
 
 
 class NoDisplay(Exception):
@@ -102,9 +118,9 @@ def run(api, auto_close_ms=None):
     except tk.TclError:
         pass
     style.configure("Treeview", background=PANEL, fieldbackground=PANEL, foreground=TEXT, rowheight=26, borderwidth=0)
-    style.configure("Treeview.Heading", background="#2b3550", foreground=TEXT, relief="flat")
-    style.map("Treeview", background=[("selected", ACCENT)], foreground=[("selected", "#ffffff")])
-    style.configure("Vertical.TScrollbar", background="#2b3550", troughcolor=PANEL, borderwidth=0)
+    style.configure("Treeview.Heading", background=SECONDARY, foreground=TEXT, relief="flat")
+    style.map("Treeview", background=[("selected", ACCENT)], foreground=[("selected", BUTTON_TEXT)])
+    style.configure("Vertical.TScrollbar", background=SECONDARY, troughcolor=PANEL, borderwidth=0)
 
     def panel(parent, title):
         f = tk.Frame(parent, bg=PANEL, padx=14, pady=12)
@@ -112,8 +128,8 @@ def run(api, auto_close_ms=None):
         return f
 
     def button(parent, text, cmd, color=ACCENT):
-        return tk.Button(parent, text=text, command=cmd, bg=color, fg="#ffffff", activebackground=color,
-                         activeforeground="#ffffff", relief="flat", bd=0, padx=14, pady=7, cursor="hand2",
+        return tk.Button(parent, text=text, command=cmd, bg=color, fg=BUTTON_TEXT, activebackground=color,
+                         activeforeground=BUTTON_TEXT, relief="flat", bd=0, padx=14, pady=7, cursor="hand2",
                          font=("Segoe UI", 10, "bold"))
 
     # ---------- Kopf: Status ----------
@@ -122,7 +138,7 @@ def run(api, auto_close_ms=None):
     tk.Label(head, text="🛠  Admin", bg=BG, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(side="left")
     chips = {}
     for key in ("phone", "tunnel", "server"):
-        chips[key] = tk.Label(head, text="", bg="#2b3550", fg=MUTED, padx=10, pady=3, font=("Segoe UI", 9, "bold"))
+        chips[key] = tk.Label(head, text="", bg=SECONDARY, fg=MUTED, padx=10, pady=3, font=("Segoe UI", 9, "bold"))
         chips[key].pack(side="right", padx=(6, 0))
 
     def chip(key, text, color=None):
@@ -201,15 +217,15 @@ def run(api, auto_close_ms=None):
         ttk.Combobox(frame, textvariable=profile_var, state="readonly", values=["(keine)"] + profiles, width=48).pack(fill="x")
         section("ÖFFNUNGSZEITEN", "Zum Beispiel 10:00-17:00. Außerhalb ist die Kamera gesperrt, beim Schließen werden alle Fotos gelöscht. Leer = immer geöffnet.")
         hours_var = tk.StringVar(value=snapshot.get("hours", ""))
-        tk.Entry(frame, textvariable=hours_var, bg="#0b0f1a", fg=TEXT, insertbackground=TEXT, relief="flat").pack(fill="x", ipady=4)
+        tk.Entry(frame, textvariable=hours_var, bg=SURFACE_DARK, fg=TEXT, insertbackground=TEXT, relief="flat").pack(fill="x", ipady=4)
         section("LÖSCH-PIN", "Wenn gesetzt, fragt das Löschen von Fotos (hier und in der Fernsteuerung) nach dieser PIN.")
         pin_var = tk.StringVar()
         pin_row = tk.Frame(frame, bg=PANEL)
         pin_row.pack(fill="x")
-        tk.Entry(pin_row, textvariable=pin_var, show="*", bg="#0b0f1a", fg=TEXT, insertbackground=TEXT, relief="flat").pack(side="left", fill="x", expand=True, ipady=4)
+        tk.Entry(pin_row, textvariable=pin_var, show="*", bg=SURFACE_DARK, fg=TEXT, insertbackground=TEXT, relief="flat").pack(side="left", fill="x", expand=True, ipady=4)
         remove_pin = tk.BooleanVar(value=False)
         tk.Checkbutton(pin_row, text="PIN entfernen" if snapshot.get("pin_set") else "keine PIN gesetzt", variable=remove_pin,
-                       state="normal" if snapshot.get("pin_set") else "disabled", bg=PANEL, fg=TEXT, selectcolor="#0b0f1a",
+                       state="normal" if snapshot.get("pin_set") else "disabled", bg=PANEL, fg=TEXT, selectcolor=SURFACE_DARK,
                        activebackground=PANEL, activeforeground=TEXT).pack(side="left", padx=(10, 0))
         tk.Label(frame, text="Neue PIN eintippen, um sie zu setzen oder zu ändern." if snapshot.get("pin_set") else "PIN eintippen, um sie zu setzen.",
                  bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 0))
@@ -240,17 +256,17 @@ def run(api, auto_close_ms=None):
         actions = tk.Frame(frame, bg=PANEL)
         actions.pack(fill="x", pady=(14, 0))
         button(actions, "Speichern", save_settings_all).pack(side="right")
-        tk.Button(actions, text="Abbrechen", command=dialog.destroy, bg="#2b3550", fg=TEXT,
-                  activebackground="#2b3550", activeforeground=TEXT, relief="flat", bd=0,
+        tk.Button(actions, text="Abbrechen", command=dialog.destroy, bg=SECONDARY, fg=TEXT,
+                  activebackground=SECONDARY, activeforeground=TEXT, relief="flat", bd=0,
                   padx=14, pady=7, cursor="hand2", font=("Segoe UI", 10, "bold")).pack(side="right", padx=(0, 8))
         dialog.grab_set()
 
-    button(head, "⚙ Einstellungen", open_settings, "#2b3550").pack(side="left", padx=(12, 0))
+    button(head, "⚙ Einstellungen", open_settings, SECONDARY).pack(side="left", padx=(12, 0))
 
     def paint_qr(canvas, size, url):
         canvas.delete("all")
         if segno is None:
-            canvas.create_text(size // 2, size // 2, text="QR nicht möglich:\npip install segno", fill="#333", justify="center")
+            canvas.create_text(size // 2, size // 2, text="QR nicht möglich:\npip install segno", fill=PLACEHOLDER, justify="center")
             return
         matrix = [list(row) for row in segno.make(url, error="m", micro=False).matrix]
         n = len(matrix)
@@ -259,7 +275,7 @@ def run(api, auto_close_ms=None):
             for c, v in enumerate(row):
                 if v:
                     x0, y0 = (c + 2) * cell, (r + 2) * cell
-                    canvas.create_rectangle(x0, y0, x0 + cell + 0.5, y0 + cell + 0.5, fill="#000000", width=0)
+                    canvas.create_rectangle(x0, y0, x0 + cell + 0.5, y0 + cell + 0.5, fill=QR_BLACK, width=0)
 
     def open_remote():
         try:
@@ -279,7 +295,7 @@ def run(api, auto_close_ms=None):
             tk.Label(frame, text="Keine WLAN-Adresse gefunden. Server mit --lan-ip starten.", bg=PANEL, fg=ERR,
                      wraplength=320, justify="left").pack(anchor="w")
         else:
-            c = tk.Canvas(frame, width=280, height=280, bg="#ffffff", highlightthickness=0)
+            c = tk.Canvas(frame, width=280, height=280, bg=QR_WHITE, highlightthickness=0)
             c.pack()
             paint_qr(c, 280, url)
             tk.Label(frame, text="Mit dem eigenen Handy (selbes WLAN) scannen. Dort kann man auslösen und Fotos löschen. "
@@ -287,9 +303,9 @@ def run(api, auto_close_ms=None):
                      bg=PANEL, fg=MUTED, wraplength=320, justify="left", font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
             tk.Label(frame, text=url, bg=PANEL, fg=MUTED, wraplength=320, justify="left",
                      font=("Consolas", 8)).pack(anchor="w", pady=(6, 0))
-        button(frame, "Schließen", dialog.destroy, "#2b3550").pack(anchor="e", pady=(12, 0))
+        button(frame, "Schließen", dialog.destroy, SECONDARY).pack(anchor="e", pady=(12, 0))
 
-    button(head, "📱 Fernsteuerung", open_remote, "#2b3550").pack(side="left", padx=(8, 0))
+    button(head, "📱 Fernsteuerung", open_remote, SECONDARY).pack(side="left", padx=(8, 0))
 
     def export_log():
         path = filedialog.asksaveasfilename(parent=root, title="Protokoll speichern", defaultextension=".zip",
@@ -314,7 +330,7 @@ def run(api, auto_close_ms=None):
         tk.Label(frame, text="FOTO DES TAGES", bg=PANEL, fg=TEXT, font=("Segoe UI", 10, "bold")).pack(anchor="w")
         info = tk.Label(frame, text="", bg=PANEL, fg=MUTED, wraplength=380, justify="left", font=("Segoe UI", 9))
         info.pack(anchor="w", pady=(4, 8))
-        img_lbl = tk.Label(frame, bg="#11172a", fg=MUTED, width=48, height=14)
+        img_lbl = tk.Label(frame, bg=SURFACE_DARK, fg=MUTED, width=48, height=14)
         img_lbl.pack()
         keep = {"img": None, "path": None}
 
@@ -341,12 +357,12 @@ def run(api, auto_close_ms=None):
         row = tk.Frame(frame, bg=PANEL)
         row.pack(fill="x", pady=(12, 0))
         button(row, "🎲 Anderes Foto", pick).pack(side="left")
-        button(row, "📂 Ordner öffnen", lambda: api["open_consent_folder"](), "#2b3550").pack(side="left", padx=(8, 0))
-        button(row, "Schließen", dialog.destroy, "#2b3550").pack(side="right")
+        button(row, "📂 Ordner öffnen", lambda: api["open_consent_folder"](), SECONDARY).pack(side="left", padx=(8, 0))
+        button(row, "Schließen", dialog.destroy, SECONDARY).pack(side="right")
         pick()
 
-    button(head, "🏆 Foto des Tages", photo_of_the_day, "#2b3550").pack(side="left", padx=(8, 0))
-    button(head, "📦 Protokoll exportieren", export_log, "#2b3550").pack(side="left", padx=(8, 0))
+    button(head, "🏆 Foto des Tages", photo_of_the_day, SECONDARY).pack(side="left", padx=(8, 0))
+    button(head, "📦 Protokoll exportieren", export_log, SECONDARY).pack(side="left", padx=(8, 0))
 
     def selftest(auto=False):
         """Prüfliste mit grünen, orangen und roten Punkten. Bei auto nur öffnen, wenn etwas rot ist."""
@@ -372,7 +388,7 @@ def run(api, auto_close_ms=None):
             for w in box.winfo_children():
                 w.destroy()
             for i in entries:
-                color, mark = (OK, "✓") if i["ok"] is True else ((ERR, "✗") if i["ok"] is False else ("#ffb347", "!"))
+                color, mark = (OK, "✓") if i["ok"] is True else ((ERR, "✗") if i["ok"] is False else (WARNING, "!"))
                 row = tk.Frame(box, bg=PANEL)
                 row.pack(fill="x", pady=2)
                 tk.Label(row, text=mark, bg=PANEL, fg=color, width=2, font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -389,9 +405,9 @@ def run(api, auto_close_ms=None):
         row = tk.Frame(frame, bg=PANEL)
         row.pack(fill="x", pady=(12, 0))
         button(row, "🔄 Erneut prüfen", again).pack(side="left")
-        button(row, "Schließen", dialog.destroy, "#2b3550").pack(side="right")
+        button(row, "Schließen", dialog.destroy, SECONDARY).pack(side="right")
 
-    button(head, "🩺 Selbsttest", selftest, "#2b3550").pack(side="left", padx=(8, 0))
+    button(head, "🩺 Selbsttest", selftest, SECONDARY).pack(side="left", padx=(8, 0))
 
     body = tk.Frame(root, bg=BG)
     body.pack(fill="both", expand=True, padx=14, pady=12)
@@ -405,7 +421,7 @@ def run(api, auto_close_ms=None):
     p_qr = panel(left, "Handy koppeln")
     p_qr.pack(fill="x")
     QR = 250
-    qr_canvas = tk.Canvas(p_qr, width=QR, height=QR, bg="#ffffff", highlightthickness=0)
+    qr_canvas = tk.Canvas(p_qr, width=QR, height=QR, bg=QR_WHITE, highlightthickness=0)
     qr_canvas.pack()
     qr_hint = tk.Label(p_qr, text="Handy quer halten, ins selbe WLAN, QR-Code scannen. Beim ersten Mal die "
                        "Zertifikatswarnung bestätigen („Erweitert“ → „Trotzdem fortfahren“) und die Kamera erlauben.",
@@ -483,9 +499,9 @@ def run(api, auto_close_ms=None):
         trig["info"] = None
         show_trigger()
 
-    learn_btn = button(trig_row, "🎯  Funk-Auslöser anlernen", start_learning, "#2b3550")
+    learn_btn = button(trig_row, "🎯  Funk-Auslöser anlernen", start_learning, SECONDARY)
     learn_btn.pack(side="left", fill="x", expand=True)
-    remove_btn = button(trig_row, "✕", remove_trigger, "#2b3550")
+    remove_btn = button(trig_row, "✕", remove_trigger, SECONDARY)
     remove_btn.pack(side="left", padx=(6, 0))
     remove_btn.configure(state="disabled")
     trig_row.pack(fill="x", pady=(10, 0))
@@ -578,7 +594,7 @@ def run(api, auto_close_ms=None):
     sb = ttk.Scrollbar(tree_wrap, orient="vertical", command=tree.yview)
     sb.grid(row=0, column=1, sticky="ns")
     tree.configure(yscrollcommand=sb.set)
-    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg="#11172a", fg=MUTED,
+    preview = tk.Label(tree_wrap, text="Foto auswählen für Vorschau", bg=SURFACE_DARK, fg=MUTED,
                        font=("Segoe UI", 9), justify="center", wraplength=240, anchor="center")
     preview.grid(row=0, column=2, sticky="nsew", padx=(10, 0))
     preview_layout: dict[str, bool | None] = {"side_by_side": None}
@@ -662,7 +678,7 @@ def run(api, auto_close_ms=None):
             refresh(once=True)
 
     button(tools, "🗑  Auswahl löschen", delete_selected, ERR).pack(side="left")
-    button(tools, "Alle löschen", delete_all, "#8a2f43").pack(side="left", padx=(8, 0))
+    button(tools, "Alle löschen", delete_all, DANGER).pack(side="left", padx=(8, 0))
 
     p_log = panel(right, "Protokoll")
     p_log.grid(row=1, column=0, sticky="nsew", pady=(12, 0))
@@ -670,7 +686,7 @@ def run(api, auto_close_ms=None):
     log_wrap.pack(fill="both", expand=True)
     log_wrap.columnconfigure(0, weight=1)
     log_wrap.rowconfigure(0, weight=1)
-    log = tk.Text(log_wrap, height=8, bg="#0b0f1a", fg="#c9d2e6", relief="flat", wrap="word", font=("Consolas", 9),
+    log = tk.Text(log_wrap, height=8, bg=SURFACE_DARK, fg=LOG_TEXT, relief="flat", wrap="word", font=("Consolas", 9),
                   state="disabled", padx=8, pady=6)
     log.grid(row=0, column=0, sticky="nsew")
     lsb = ttk.Scrollbar(log_wrap, orient="vertical", command=log.yview)
@@ -687,12 +703,12 @@ def run(api, auto_close_ms=None):
         qr_canvas.delete("all")
         if not url:
             qr_canvas.create_text(QR // 2, QR // 2, text="Keine WLAN-Adresse gefunden.\nServer mit --lan-ip starten.",
-                                  fill="#333", justify="center")
+                                  fill=PLACEHOLDER, justify="center")
             qr_link.configure(text="")
             return
         qr_link.configure(text=url)
         if segno is None:
-            qr_canvas.create_text(QR // 2, QR // 2, text="QR nicht möglich:\npip install segno", fill="#333", justify="center")
+            qr_canvas.create_text(QR // 2, QR // 2, text="QR nicht möglich:\npip install segno", fill=PLACEHOLDER, justify="center")
             return
         matrix = [list(row) for row in segno.make(url, error="m", micro=False).matrix]
         n = len(matrix)
@@ -703,11 +719,11 @@ def run(api, auto_close_ms=None):
                 if v:
                     x0 = (c + quiet) * cell
                     y0 = (r + quiet) * cell
-                    qr_canvas.create_rectangle(x0, y0, x0 + cell + 0.5, y0 + cell + 0.5, fill="#000000", width=0)
+                    qr_canvas.create_rectangle(x0, y0, x0 + cell + 0.5, y0 + cell + 0.5, fill=QR_BLACK, width=0)
 
     # ---------- Aktualisieren ----------
     state = {"last_log": 0, "photos_key": None, "after": None}
-    update_lbl = tk.Label(root, text="", bg="#4a3410", fg="#ffd28a", font=("Segoe UI", 9, "bold"), pady=5)
+    update_lbl = tk.Label(root, text="", bg=WARNING_PANEL, fg=WARNING_TEXT, font=("Segoe UI", 9, "bold"), pady=5)
     root.after(1500 if auto_close_ms else 30000, lambda: selftest(auto=True))  # nach dem Start einmal prüfen, bei Fehlern automatisch zeigen
 
     def refresh(once=False):

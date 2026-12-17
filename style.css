@@ -1,17 +1,53 @@
 /* Gemeinsame Farbwerte sorgen für ein einheitliches Erscheinungsbild aller Seiten. */
 :root {
-  --bg: #0f1420;
+  --background: #0f1420;
+  --background-end: #171e30;
+  --bg: var(--background);
   --panel: #1a2133;
+  --card: #171e30;
+  --surface: #22304d;
+  --surface-dark: #0b0f1a;
+  --border: #26304a;
   --text: #f2f5fb;
   --muted: #98a2b8;
   --accent: #ff6b3d;
+  --accent-end: #ff8a4c;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(255, 107, 61, .14);
+  --secondary: #2b3550;
   --ok: #3ddc97;
+  --success-soft: rgba(61, 220, 151, .15);
   --err: #ff5470;
+  --error-soft: rgba(255, 84, 112, .15);
+  --warning: #ffb347;
+  --warning-soft: rgba(255, 179, 71, .18);
+  --warning-panel: #4a3410;
+  --warning-text: #ffd28a;
+  --danger: #8a2f43;
+  --log-text: #c9d2e6;
+  --placeholder: #333333;
+  --closed-overlay: rgba(8, 11, 20, .88);
+  --photo-border: rgba(255, 255, 255, .85);
+  --shimmer: rgba(255, 255, 255, .06);
+  --accent-shadow: rgba(255, 107, 61, .35);
+  --shadow-strong: rgba(0, 0, 0, .6);
+  --white: #ffffff;
+  --black: #000000;
+  --overlay-soft: rgba(0, 0, 0, .45);
+  --overlay-medium: rgba(0, 0, 0, .5);
+  --overlay-strong: rgba(0, 0, 0, .8);
+  --frame-line: rgba(255, 255, 255, .25);
+  --frame-label: rgba(255, 255, 255, .8);
+  --photo-paper: #fbfaf6;
+  --photo-text: #2a2a2a;
+  --photo-tag: #b4532a;
+  --photo-date: #6b6b6b;
+  --shadow: rgba(0, 0, 0, .5);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  background: var(--bg);
+  background: linear-gradient(135deg, var(--background), var(--background-end));
   color: var(--text);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -24,13 +60,13 @@ button, .btn {
   border: 0;
   border-radius: 14px;
   padding: .8em 1.4em;
-  background: var(--accent);
-  color: #fff;
+  background: linear-gradient(120deg, var(--accent), var(--accent-end));
+  color: var(--accent-text);
   cursor: pointer;
   text-decoration: none;
   display: inline-block;
 }
-button.secondary, .btn.secondary { background: #2b3550; }
+button.secondary, .btn.secondary { background: var(--secondary); color: var(--text); }
 button:disabled { opacity: .5; cursor: default; }
 .hidden { display: none !important; }
 
@@ -39,15 +75,15 @@ button:disabled { opacity: .5; cursor: default; }
   display: inline-block;
   padding: .3em .8em;
   border-radius: 999px;
-  background: #2b3550;
+  background: var(--secondary);
   font-size: .9rem;
   color: var(--muted);
 }
-.status.ok { background: rgba(61, 220, 151, .15); color: var(--ok); }
-.status.err { background: rgba(255, 84, 112, .15); color: var(--err); }
+.status.ok { background: var(--success-soft); color: var(--ok); }
+.status.err { background: var(--error-soft); color: var(--err); }
 
 .error {
-  background: rgba(255, 84, 112, .15);
+  background: var(--error-soft);
   color: var(--err);
   padding: .8em 1em;
   border-radius: 12px;
@@ -57,7 +93,7 @@ button:disabled { opacity: .5; cursor: default; }
 /* Kamera-Bereich */
 .cam {
   position: relative;
-  background: #000;
+  background: var(--black);
   border-radius: 18px;
   overflow: hidden;
   aspect-ratio: 16 / 9;
@@ -69,18 +105,18 @@ button:disabled { opacity: .5; cursor: default; }
   display: flex; align-items: center; justify-content: center;
   font-size: min(30vw, 14rem);
   font-weight: 800;
-  color: #fff;
-  text-shadow: 0 4px 30px rgba(0, 0, 0, .6);
+  color: var(--white);
+  text-shadow: 0 4px 30px var(--shadow);
   pointer-events: none;
 }
 .count.pop { animation: pop 1s ease-out; }
 @keyframes pop { from { transform: scale(1.6); opacity: .2; } to { transform: scale(1); opacity: 1; } }
-.flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.flash { position: absolute; inset: 0; background: var(--white); opacity: 0; pointer-events: none; }
 .flash.go { animation: flash .5s ease-out; }
 @keyframes flash { from { opacity: .95; } to { opacity: 0; } }
 
 /* QR */
-.qr { background: #fff; border-radius: 16px; padding: 10px; }
+.qr { background: var(--white); border-radius: 16px; padding: 10px; }
 .qr svg { width: 100%; height: auto; display: block; }
 
 /* Landing */

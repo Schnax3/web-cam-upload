@@ -230,6 +230,10 @@ Im Terminal **Strg+C**. Der Tunnel wird mitbeendet. Die Fotos im Ordner `photos/
 
 Die Laptop- und Handy-Seite kommen direkt vom Server, Änderungen wirken nach Neuladen. `foto.html` auf GitHub Pages liest `config.js` nicht.
 
+### `theme.json`
+
+Alle Oberflächenfarben und Standardverläufe kannst du gemeinsam in `theme.json` anpassen. Ändere dort die Hex-Farbwerte (zum Beispiel `accent`, `background`, `panel`, `text`, `success`, `error` oder `warning`). `background`/`background_end` steuern den Seitenverlauf; `accent`/`accent_end` den Verlauf der Hauptschaltflächen. Weitere Werte passen unter anderem Foto-Rahmen, Statusanzeigen und Konfetti an. Die Browserseiten und das Admin-Fenster verwenden dieselbe Palette; das native Admin-Fenster nutzt solide Farben. Die QR-Codes bleiben absichtlich schwarz auf weiß, damit sie zuverlässig scannbar sind. Nach einer Änderung die Browserseite neu laden und das Programm für die Admin-Farben neu starten.
+
 ### `run.py` (Optionen, gelten auch für `foto_server.py`)
 
 | Option | Standard | Bedeutung |
